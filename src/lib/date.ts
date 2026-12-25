@@ -270,3 +270,45 @@ export function formatScheduleOverviewPhrase(
   }
   return timePart;
 }
+
+/**
+ * Ultra-compact time hint for matter gallery cards & drawer subtasks.
+ * e.g. "今日 16:00", "明日 10:00", "12/28 14:00", or fallback to due_time_label.
+ */
+export function formatCompactTaskTime(
+  dueTime: string | null | undefined,
+  dueTimeLabel: string | null | undefined,
+  serverDate: string,
+  tz = BEIJING_TIMEZONE
+): string | null {
+  if (dueTime) {
+    const d = new Date(dueTime);
+    if (!Number.isNaN(d.getTime())) {
+      const targetYmd = new Intl.DateTimeFormat("sv-SE", {
+        timeZone: tz,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(d);
+      const hm = formatTimeHM(dueTime, tz);
+      const base = new Date(`${serverDate}T00:00:00+08:00`);
+      const target = new Date(`${targetYmd}T00:00:00+08:00`);
+      if (!Number.isNaN(base.getTime()) && !Number.isNaN(target.getTime())) {
+        const diff = Math.round((target.getTime() - base.getTime()) / 86400000);
+        if (diff === 0) return `今日 ${hm}`;
+        if (diff === 1) return `明日 ${hm}`;
+        if (diff === 2) return `后日 ${hm}`;
+      }
+      const parts = new Intl.DateTimeFormat("sv-SE", {
+        timeZone: tz,
+        month: "2-digit",
+        day: "2-digit",
+      }).formatToParts(d);
+      const m = parts.find((p) => p.type === "month")?.value || "";
+      const day = parts.find((p) => p.type === "day")?.value || "";
+      return m && day ? `${Number(m)}/${Number(day)} ${hm}` : hm;
+    }
+  }
+  const raw = (dueTimeLabel || "").trim();
+  return raw || null;
+}

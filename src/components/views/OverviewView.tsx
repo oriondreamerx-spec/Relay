@@ -5,6 +5,7 @@ import { Loader2 } from "lucide-react";
 import type { Matter, Person, Task } from "@/types/relay";
 import {
   calcDaysSince,
+  formatCompactTaskTime,
   formatScheduleOverviewPhrase,
   formatTimeHM,
   isSameDayInTimezone,
@@ -714,37 +715,60 @@ export function OverviewView({
                             {mTasks.length > 0 ? "全部步骤已完成" : "暂无子任务"}
                           </li>
                         ) : (
-                          preview.map((t) => (
-                            <li
-                              key={t.id}
-                              className="group/item flex items-center justify-between gap-2 text-[13.5px] text-[#4E4A45]"
-                            >
-                              <div className="flex items-center gap-2 min-w-0">
-                                <span
-                                  className="w-1.5 h-1.5 rounded-full shrink-0"
-                                  style={{
-                                    background:
-                                      t.status === "waiting"
-                                        ? "#F5A623"
-                                        : dew.sub,
-                                  }}
-                                />
-                                <span className="truncate">{t.title}</span>
-                              </div>
-                              {t.status === "todo" && !t.is_today_focus && (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    onToggleFocus(t);
-                                  }}
-                                  className="opacity-0 group-hover/item:opacity-100 shrink-0 text-[11px] px-2 py-0.5 rounded-full bg-[#FAF6F0] border border-[rgba(31,28,24,0.08)] text-[#635B52] hover:text-[#1F1C18] transition-opacity cursor-pointer"
-                                >
-                                  ↑ 置顶今日
-                                </button>
-                              )}
-                            </li>
-                          ))
+                          preview.map((t) => {
+                            const timeHint = formatCompactTaskTime(
+                              t.due_time,
+                              t.due_time_label,
+                              serverDate,
+                              timezone
+                            );
+                            const canPin = t.status === "todo" && !t.is_today_focus;
+                            return (
+                              <li
+                                key={t.id}
+                                className="group/item flex items-center justify-between gap-2 text-[13.5px] text-[#4E4A45]"
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span
+                                    className="w-1.5 h-1.5 rounded-full shrink-0"
+                                    style={{
+                                      background:
+                                        t.status === "waiting"
+                                          ? "#F5A623"
+                                          : dew.sub,
+                                    }}
+                                  />
+                                  <span className="truncate">{t.title}</span>
+                                </div>
+                                <div className="flex items-center shrink-0">
+                                  {timeHint && (
+                                    <span
+                                      title={t.due_time_label || timeHint}
+                                      className={`tabular text-[11.5px] text-[#9A9084] ${
+                                        canPin ? "group-hover/item:hidden" : ""
+                                      }`}
+                                    >
+                                      {timeHint}
+                                    </span>
+                                  )}
+                                  {canPin && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        onToggleFocus(t);
+                                      }}
+                                      className={`${
+                                        timeHint ? "hidden group-hover/item:inline-flex" : "opacity-0 group-hover/item:opacity-100"
+                                      } shrink-0 text-[11px] px-2 py-0.5 rounded-full bg-[#FAF6F0] border border-[rgba(31,28,24,0.08)] text-[#635B52] hover:text-[#1F1C18] transition-opacity cursor-pointer`}
+                                    >
+                                      ↑ 置顶今日
+                                    </button>
+                                  )}
+                                </div>
+                              </li>
+                            );
+                          })
                         )}
                       </ul>
                     </div>

@@ -2,9 +2,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Trash2, X } from "lucide-react";
+import { Clock, Trash2, X } from "lucide-react";
 import type { ContextLog, Matter, Person, Task } from "@/types/relay";
-import { calcDaysSince, formatShortDateTime } from "@/lib/date";
+import {
+  calcDaysSince,
+  formatCompactTaskTime,
+  formatShortDateTime,
+} from "@/lib/date";
 import { burstSparkles, pickMorandi } from "@/lib/morandi";
 
 interface MatterDrawerProps {
@@ -12,6 +16,7 @@ interface MatterDrawerProps {
   tasks: Task[];
   people: Person[];
   contextLogs: ContextLog[];
+  serverDate: string;
   timezone: string;
   onClose: () => void;
   onToggleDone: (task: Task) => void;
@@ -26,6 +31,7 @@ export function MatterDrawer({
   tasks,
   people,
   contextLogs,
+  serverDate,
   timezone,
   onClose,
   onToggleDone,
@@ -488,6 +494,12 @@ export function MatterDrawer({
                       const waitingDays = calcDaysSince(
                         t.waiting_since || t.first_seen_date
                       );
+                      const timeHint = formatCompactTaskTime(
+                        t.due_time,
+                        t.due_time_label,
+                        serverDate,
+                        timezone
+                      );
 
                       return (
                         <div
@@ -544,6 +556,15 @@ export function MatterDrawer({
                                   }`}
                                 >
                                   {t.title}
+                                </div>
+                              )}
+                              {timeHint && (
+                                <div
+                                  title={t.due_time_label || timeHint}
+                                  className="inline-flex items-center gap-1 text-[11.5px] text-[#9A9084] mt-0.5 tabular"
+                                >
+                                  <Clock size={11} strokeWidth={1.6} className="shrink-0 opacity-75" />
+                                  <span>{timeHint}</span>
                                 </div>
                               )}
                               {t.status === "waiting" &&

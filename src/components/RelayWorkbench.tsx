@@ -715,6 +715,8 @@ export function RelayWorkbench() {
               matters={data.matters}
               templates={data.templates}
               tasks={data.tasks}
+              serverDate={data.serverDate}
+              timezone={data.timezone}
               onOpenMatterDrawer={(id) => setOpenDrawerMatterId(id)}
               onToggleFocus={handleToggleFocus}
               onCreateMatter={handleCreateMatter}
@@ -762,6 +764,7 @@ export function RelayWorkbench() {
           tasks={data.tasks}
           people={data.people}
           contextLogs={data.contextLogs}
+          serverDate={data.serverDate}
           timezone={data.timezone}
           onClose={() => setOpenDrawerMatterId(null)}
           onToggleDone={handleToggleDone}
