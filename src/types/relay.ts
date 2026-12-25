@@ -37,6 +37,7 @@ export interface Task {
   completed_at: string | null;
   cancel_reason: string | null;
   note: string | null;
+  sort_order?: number | null;
   created_at: string;
   updated_at: string;
 }

@@ -15,6 +15,7 @@ export async function GET() {
         supabase
           .from("tasks")
           .select("*")
+          .order("sort_order", { ascending: true, nullsFirst: false })
           .order("created_at", { ascending: false }),
         supabase
           .from("matters")

@@ -68,6 +68,7 @@ create table if not exists tasks (
   completed_at timestamptz,
   cancel_reason text,
   note text,
+  sort_order integer,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
