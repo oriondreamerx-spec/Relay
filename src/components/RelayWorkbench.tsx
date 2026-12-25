@@ -48,11 +48,11 @@ const EMPTY_SNAPSHOT: WorkspaceSnapshot = {
   timezone: BEIJING_TIMEZONE,
 };
 
-const LIGHT_MOODS: Array<{ id: LightMood; label: string }> = [
-  { id: "morning", label: "晨曦" },
-  { id: "afternoon", label: "午后" },
-  { id: "evening", label: "傍晚" },
-];
+const LIGHT_MOOD_LABELS: Record<LightMood, string> = {
+  morning: "晨曦",
+  afternoon: "午后",
+  evening: "傍晚",
+};
 
 export function RelayWorkbench() {
   const router = useRouter();
@@ -152,22 +152,21 @@ export function RelayWorkbench() {
     }
   }, [router]);
 
-  // Initial load + Light mood persistence + Online/Offline listeners
+  // Initial load + Auto Beijing-time sunlight sync + Online/Offline listeners
   useEffect(() => {
-    let initialMood: LightMood = getDefaultLightMood();
-    try {
-      const saved =
-        localStorage.getItem("dawn-light-mood") ||
-        localStorage.getItem("relay-light-mood");
-      if (saved === "morning" || saved === "afternoon" || saved === "evening") {
-        initialMood = saved;
-      }
-    } catch {
-      // ignore storage errors
-    }
-    setLightMood(initialMood);
-    document.documentElement.setAttribute("data-light", initialMood);
-    document.documentElement.setAttribute("data-theme", "light");
+    const syncLightMood = () => {
+      const nextMood = getDefaultLightMood();
+      setLightMood(nextMood);
+      document.documentElement.setAttribute("data-light", nextMood);
+      document.documentElement.setAttribute("data-theme", "light");
+    };
+
+    syncLightMood();
+    const moodTimer = setInterval(syncLightMood, 60_000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") syncLightMood();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
 
     setIsOffline(typeof navigator !== "undefined" ? !navigator.onLine : false);
 
@@ -182,6 +181,8 @@ export function RelayWorkbench() {
     void fetchWorkspace();
 
     return () => {
+      clearInterval(moodTimer);
+      document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };
@@ -252,16 +253,6 @@ export function RelayWorkbench() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [activeView]);
-
-  function handleSelectMood(mood: LightMood) {
-    setLightMood(mood);
-    document.documentElement.setAttribute("data-light", mood);
-    try {
-      localStorage.setItem("dawn-light-mood", mood);
-    } catch {
-      // ignore
-    }
-  }
 
   async function handleLogout() {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -551,25 +542,16 @@ export function RelayWorkbench() {
 
             {/* Right Controls */}
             <div className="flex items-center gap-2 shrink-0">
-              {/* 3-Mood Natural Sunlight Switcher */}
-              <div className="hidden lg:flex items-center p-0.5 rounded-full bg-white/80 border border-[rgba(31,28,24,0.06)] text-[12px]">
-                {LIGHT_MOODS.map((m) => {
-                  const active = lightMood === m.id;
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => handleSelectMood(m.id)}
-                      className={`px-2.5 py-1 rounded-full transition-all cursor-pointer ${
-                        active
-                          ? "bg-[#FAF6F0] text-[#1F1C18] font-semibold shadow-2xs"
-                          : "text-[#9A9084] hover:text-[#1F1C18]"
-                      }`}
-                    >
-                      {m.label}
-                    </button>
-                  );
-                })}
+              {/* Auto Natural Sunlight Indicator (Beijing Time) */}
+              <div
+                title="随北京时间自动切换天光（05:00-12:00 晨曦 · 12:00-18:00 午后 · 18:00-05:00 傍晚）"
+                className="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/75 border border-[rgba(31,28,24,0.06)] text-[12px] text-[#635B52] select-none"
+              >
+                <span
+                  className="w-2 h-2 rounded-full"
+                  style={{ backgroundColor: "var(--mood-accent)" }}
+                />
+                <span>{LIGHT_MOOD_LABELS[lightMood]}</span>
               </div>
 
               {/* Focus Toggle [ 全局总览 | 仅看今日 F ] */}

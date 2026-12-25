@@ -27,17 +27,13 @@ export const viewport: Viewport = {
 const lightInitScript = `
 (function() {
   try {
-    var saved = localStorage.getItem('dawn-light-mood') || localStorage.getItem('relay-light-mood');
-    var mood = saved;
-    if (mood !== 'morning' && mood !== 'afternoon' && mood !== 'evening') {
-      var h = (new Date().getUTCHours() + 8) % 24;
-      try {
-        var fmt = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Shanghai', hour: '2-digit', hourCycle: 'h23' });
-        var parsed = parseInt(fmt.format(new Date()), 10);
-        if (!isNaN(parsed)) h = parsed % 24;
-      } catch (e2) {}
-      mood = (h >= 5 && h < 12) ? 'morning' : (h >= 12 && h < 18 ? 'afternoon' : 'evening');
-    }
+    var h = (new Date().getUTCHours() + 8) % 24;
+    try {
+      var fmt = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Shanghai', hour: '2-digit', hourCycle: 'h23' });
+      var parsed = parseInt(fmt.format(new Date()), 10);
+      if (!isNaN(parsed)) h = parsed % 24;
+    } catch (e2) {}
+    var mood = (h >= 5 && h < 12) ? 'morning' : (h >= 12 && h < 18 ? 'afternoon' : 'evening');
     document.documentElement.setAttribute('data-light', mood);
     document.documentElement.setAttribute('data-theme', 'light');
   } catch (e) {}
