@@ -178,18 +178,18 @@ function getIslandGeometry(
   switch (mode) {
     case "idle":
       return opts.isBusy
-        ? { width: 392, borderRadius: 999 }
-        : { width: 376, borderRadius: 999 };
+        ? { width: 392, borderRadius: 24 }
+        : { width: 376, borderRadius: 24 };
     case "expanded":
-      return { width: 620, borderRadius: 28 };
+      return { width: 620, borderRadius: 26 };
     case "listening":
-      return { width: 460, borderRadius: 999 };
+      return { width: 460, borderRadius: 27 };
     case "ping":
       return { width: 540, borderRadius: 26 };
     case "undo":
       return opts.undoExpanded
         ? { width: 520, borderRadius: 24 }
-        : { width: 496, borderRadius: 999 };
+        : { width: 496, borderRadius: 25 };
   }
 }
 
@@ -259,7 +259,9 @@ export function DynamicIsland({
   const pingCacheRef = useRef<Map<string, string>>(new Map());
 
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const contentMeasureRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const [contentHeight, setContentHeight] = useState<number | null>(null);
 
   // Derived queue metrics
   const processingItem = useMemo(
@@ -583,12 +585,39 @@ export function DynamicIsland({
     return () => clearTimeout(timer);
   }, [mode, pingFullText, pingVisibleText]);
 
-  // Focus textarea when opening expanded composer
+  // Measure inner content height smoothly (avoids Framer Motion `layout` scaleX/scaleY corner distortion)
   useEffect(() => {
-    if (mode === "expanded") {
-      const t = setTimeout(() => textareaRef.current?.focus(), 120);
-      return () => clearTimeout(t);
-    }
+    const el = contentMeasureRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const updateHeight = () => {
+      const next = Math.ceil(el.getBoundingClientRect().height);
+      if (next > 0) {
+        setContentHeight((prev) => (prev === next ? prev : next));
+      }
+    };
+    updateHeight();
+    const ro = new ResizeObserver(updateHeight);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [mode, isQueueBusy, undoExpanded]);
+
+  // Focus textarea immediately when opening expanded composer (place cursor at end of draft)
+  useEffect(() => {
+    if (mode !== "expanded") return;
+    const focusTextarea = () => {
+      const el = textareaRef.current;
+      if (!el) return;
+      el.focus({ preventScroll: true });
+      const len = el.value.length;
+      el.setSelectionRange(len, len);
+    };
+    focusTextarea();
+    const raf = requestAnimationFrame(focusTextarea);
+    const t = setTimeout(focusTextarea, 60);
+    return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(t);
+    };
   }, [mode]);
 
   // Auto-resize composer textarea
@@ -1246,12 +1275,13 @@ export function DynamicIsland({
 
       {/* 主岛 + 右侧分离麦克风副岛 */}
       <div className="flex items-end justify-center gap-2.5">
-        {/* 主岛 */}
+        {/* 主岛：直接驱动 width/height/borderRadius，避免 layout FLIP 缩放导致圆角拉伸变形 */}
         <motion.div
-          layout
           transition={ISLAND_SPRING}
+          initial={false}
           animate={{
             width: geom.width,
+            height: contentHeight ?? "auto",
             borderRadius: geom.borderRadius,
           }}
           style={{
@@ -1261,15 +1291,14 @@ export function DynamicIsland({
           whileHover={mode === "idle" ? { scale: 1.018 } : undefined}
           className="di-main"
         >
-          <AnimatePresence mode="wait" initial={false}>
+          <div ref={contentMeasureRef}>
             {/* 1. 静默态（队列忙碌时平滑呈现可点击的流光思考胶囊，绝不锁死） */}
             {mode === "idle" && !isQueueBusy && (
               <motion.div
                 key="idle-quiet"
-                initial={{ opacity: 0, scale: 0.96 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.96 }}
-                transition={{ duration: 0.16 }}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ duration: 0.14 }}
                 onClick={() => setMode("expanded")}
                 className="h-[48px] px-4 flex items-center justify-between gap-3 cursor-pointer select-none"
               >
@@ -1509,6 +1538,7 @@ export function DynamicIsland({
                 <div className="flex items-end gap-2 bg-white/[0.07] border border-white/[0.1] focus-within:border-white/25 rounded-[16px] px-3.5 py-2">
                   <textarea
                     ref={textareaRef}
+                    autoFocus
                     rows={1}
                     value={input}
                     onChange={(e) => setInput(e.target.value)}
@@ -1987,7 +2017,7 @@ export function DynamicIsland({
                 </div>
               </motion.div>
             )}
-          </AnimatePresence>
+          </div>
         </motion.div>
 
         {/* 分离态右侧独立圆形麦克风副岛（静默态与后台思考态均保持可点击，随时语音追加） */}
