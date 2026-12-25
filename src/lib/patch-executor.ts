@@ -11,6 +11,14 @@ export interface ExecutionResult {
   summary: string;
   operations_count: number;
   affected_views: string[];
+  affected_task_ids: string[];
+  stats: {
+    created_tasks: number;
+    updated_tasks: number;
+    created_logs: number;
+    created_matters: number;
+    created_people: number;
+  };
 }
 
 function normalizeDueTime(raw?: string | null): string | null {
@@ -344,11 +352,26 @@ export async function executePatchWithSnapshot(params: {
     throw new Error(`保存回滚快照失败：${snapErr.message}`);
   }
 
+  const affectedTaskIds = Array.from(
+    new Set([
+      ...snapshot.created_task_ids,
+      ...snapshot.updated_tasks_before.map((t) => t.id),
+    ])
+  );
+
   return {
     event_id: eventId,
     summary: params.result.summary || `已执行 ${executedCount} 项变更`,
     operations_count: executedCount,
     affected_views: Array.from(affectedViews),
+    affected_task_ids: affectedTaskIds,
+    stats: {
+      created_tasks: snapshot.created_task_ids.length,
+      updated_tasks: snapshot.updated_tasks_before.length,
+      created_logs: snapshot.created_log_ids.length,
+      created_matters: snapshot.created_matter_ids.length,
+      created_people: snapshot.created_person_ids.length,
+    },
   };
 }
 

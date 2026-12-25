@@ -163,3 +163,81 @@ body {
   border-bottom: 1.5px solid #ffffff;
   transform: rotate(-45deg) translate(0.5px, -0.5px);
 }
+
+/* ============================================================
+ * Omni-Stream 方案 D：派发胶囊 & 落袋高亮微动效
+ * 严格遵循 UNSLOP：无霓虹、无彩色渐变、1px 极细墨线动效
+ * ============================================================ */
+
+@keyframes relay-capsule-in {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.99);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.relay-capsule-in {
+  animation: relay-capsule-in 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes relay-scan-line {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+.relay-scan-bar {
+  position: relative;
+  overflow: hidden;
+}
+
+.relay-scan-bar::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 38%;
+  height: 1.5px;
+  background-color: var(--accent);
+  opacity: 0.75;
+  animation: relay-scan-line 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes relay-launch-pulse {
+  0% {
+    border-color: var(--accent);
+  }
+  100% {
+    border-color: var(--border-subtle);
+  }
+}
+
+.relay-launch-pulse {
+  animation: relay-launch-pulse 0.32s ease-out;
+}
+
+@keyframes relay-task-land {
+  0% {
+    background-color: var(--status-done-bg);
+    transform: translateY(3px);
+  }
+  30% {
+    background-color: var(--status-done-bg);
+    transform: translateY(0);
+  }
+  100% {
+    background-color: transparent;
+    transform: translateY(0);
+  }
+}
+
+.relay-task-land {
+  animation: relay-task-land 2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}

@@ -9,6 +9,7 @@ interface WaitingViewProps {
   tasks: Task[];
   matters: Matter[];
   people: Person[];
+  highlightedTaskIds?: Set<string>;
   onOpenPing: (task: Task) => void;
   onReceiveProgress: (task: Task) => void;
 }
@@ -19,6 +20,7 @@ export function WaitingView({
   tasks,
   matters,
   people,
+  highlightedTaskIds,
   onOpenPing,
   onReceiveProgress,
 }: WaitingViewProps) {
@@ -145,7 +147,9 @@ export function WaitingView({
                   return (
                     <tr
                       key={t.id}
-                      className="row-hover"
+                      className={`row-hover ${
+                        highlightedTaskIds?.has(t.id) ? "relay-task-land" : ""
+                      }`}
                       style={{ borderColor: "var(--border-subtle)" }}
                     >
                       <td className="py-2.5 px-3.5">

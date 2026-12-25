@@ -99,6 +99,14 @@ export interface DispatcherResult {
   operations: DispatcherOperation[];
 }
 
+export interface StreamExecutionStats {
+  created_tasks: number;
+  updated_tasks: number;
+  created_logs: number;
+  created_matters: number;
+  created_people: number;
+}
+
 export interface StreamApiResponse {
   needs_clarification?: boolean;
   clarification_question?: string | null;
@@ -107,6 +115,8 @@ export interface StreamApiResponse {
   summary?: string;
   operations_count?: number;
   affected_views?: string[];
+  affected_task_ids?: string[];
+  stats?: StreamExecutionStats;
   error?: string;
 }
 

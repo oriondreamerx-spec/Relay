@@ -11,6 +11,7 @@ interface TodayViewProps {
   people: Person[];
   serverDate: string;
   timezone: string;
+  highlightedTaskIds?: Set<string>;
   onToggleDone: (task: Task) => void;
   onToggleFocus: (task: Task) => void;
   onOpenPing: (task: Task) => void;
@@ -25,6 +26,7 @@ export function TodayView({
   people,
   serverDate,
   timezone,
+  highlightedTaskIds,
   onToggleDone,
   onToggleFocus,
   onOpenPing,
@@ -160,7 +162,9 @@ export function TodayView({
                 return (
                   <div
                     key={t.id}
-                    className="px-3.5 py-2.5 flex items-center justify-between gap-3 row-hover"
+                    className={`px-3.5 py-2.5 flex items-center justify-between gap-3 row-hover ${
+                      highlightedTaskIds?.has(t.id) ? "relay-task-land" : ""
+                    }`}
                     style={{ borderColor: "var(--border-subtle)" }}
                   >
                     <div className="flex items-center gap-3 min-w-0">
@@ -263,7 +267,9 @@ export function TodayView({
                 return (
                   <div
                     key={t.id}
-                    className="px-3.5 py-2.5 flex items-center justify-between gap-3 row-hover group"
+                    className={`px-3.5 py-2.5 flex items-center justify-between gap-3 row-hover group ${
+                      highlightedTaskIds?.has(t.id) ? "relay-task-land" : ""
+                    }`}
                     style={{ borderColor: "var(--border-subtle)" }}
                   >
                     <div className="flex items-center gap-3 min-w-0">
@@ -345,7 +351,9 @@ export function TodayView({
                 return (
                   <div
                     key={t.id}
-                    className="px-3.5 py-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 row-hover"
+                    className={`px-3.5 py-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 row-hover ${
+                      highlightedTaskIds?.has(t.id) ? "relay-task-land" : ""
+                    }`}
                     style={{ borderColor: "var(--border-subtle)" }}
                   >
                     <div className="flex items-center gap-2.5 min-w-0 flex-1">

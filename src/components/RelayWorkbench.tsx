@@ -64,6 +64,14 @@ export function RelayWorkbench() {
   const [miniToast, setMiniToast] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // Landing highlight for newly created / updated tasks
+  const [highlightedTaskIds, setHighlightedTaskIds] = useState<Set<string>>(
+    () => new Set()
+  );
+  const highlightTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(
+    new Map()
+  );
+
   const notify = useCallback((msg: string) => {
     setMiniToast(msg);
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -250,8 +258,30 @@ export function RelayWorkbench() {
     }
   }
 
-  async function handleStreamSuccess(_res: StreamApiResponse) {
+  async function handleStreamSuccess(res: StreamApiResponse) {
     await fetchWorkspace();
+    if (res.affected_task_ids && res.affected_task_ids.length > 0) {
+      const ids = res.affected_task_ids;
+      setHighlightedTaskIds((prev) => {
+        const next = new Set(prev);
+        for (const id of ids) next.add(id);
+        return next;
+      });
+      for (const id of ids) {
+        const existing = highlightTimersRef.current.get(id);
+        if (existing) clearTimeout(existing);
+        const timer = setTimeout(() => {
+          highlightTimersRef.current.delete(id);
+          setHighlightedTaskIds((prev) => {
+            if (!prev.has(id)) return prev;
+            const next = new Set(prev);
+            next.delete(id);
+            return next;
+          });
+        }, 2200);
+        highlightTimersRef.current.set(id, timer);
+      }
+    }
   }
 
   async function handleUndoEvent(eventId: string) {
@@ -517,6 +547,7 @@ export function RelayWorkbench() {
                 people={data.people}
                 serverDate={data.serverDate}
                 timezone={data.timezone}
+                highlightedTaskIds={highlightedTaskIds}
                 onToggleDone={handleToggleDone}
                 onToggleFocus={handleToggleFocus}
                 onOpenPing={(t) => setPingTask(t)}
@@ -529,6 +560,7 @@ export function RelayWorkbench() {
                 tasks={data.tasks}
                 matters={data.matters}
                 people={data.people}
+                highlightedTaskIds={highlightedTaskIds}
                 onOpenPing={(t) => setPingTask(t)}
                 onReceiveProgress={handleReceiveProgress}
               />
