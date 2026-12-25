@@ -1,0 +1,165 @@
+@import "tailwindcss";
+
+/* ============================================================
+ * Relay (中枢) UNSLOP 极简桌面美学 Design Tokens
+ * 原则：零渐变、零霓虹阴影、零业务 Emoji、1px 细线、等宽数字对齐
+ * ============================================================ */
+
+:root,
+[data-theme="dark"] {
+  --bg-canvas: #111214;
+  --bg-sidebar: #15171a;
+  --bg-surface: #181a1e;
+  --bg-surface-hover: #1f2228;
+  --bg-active: #252930;
+  --bg-elevated: #22262d;
+
+  --border-subtle: #24272d;
+  --border-strong: #32363f;
+
+  --text-primary: #eceef2;
+  --text-secondary: #9aa0aa;
+  --text-muted: #666c77;
+
+  --accent: #e4e7ec;
+  --accent-fg: #111214;
+  --status-focus: #5e81f4;
+  --status-focus-bg: rgba(94, 129, 244, 0.12);
+  --status-warn: #d49a45;
+  --status-warn-bg: rgba(212, 154, 69, 0.12);
+  --status-danger: #c95858;
+  --status-danger-bg: rgba(201, 88, 88, 0.12);
+  --status-done: #4e9a6f;
+  --status-done-bg: rgba(78, 154, 111, 0.12);
+  --scrollbar: #2d3036;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-mono: "JetBrains Mono", "SFMono-Regular", Consolas, Menlo, monospace;
+}
+
+[data-theme="light"] {
+  --bg-canvas: #f7f6f2;
+  --bg-sidebar: #efeee9;
+  --bg-surface: #fcfbf9;
+  --bg-surface-hover: #f2f1ec;
+  --bg-active: #e6e4dc;
+  --bg-elevated: #ffffff;
+
+  --border-subtle: #e4e2da;
+  --border-strong: #d1cec4;
+
+  --text-primary: #1a1c1f;
+  --text-secondary: #5c6068;
+  --text-muted: #8b8f98;
+
+  --accent: #1a1c1f;
+  --accent-fg: #fcfbf9;
+  --status-focus: #3859c7;
+  --status-focus-bg: rgba(56, 89, 199, 0.1);
+  --status-warn: #b3781e;
+  --status-warn-bg: rgba(179, 120, 30, 0.1);
+  --status-danger: #b53d3d;
+  --status-danger-bg: rgba(181, 61, 61, 0.1);
+  --status-done: #2f7d52;
+  --status-done-bg: rgba(47, 125, 82, 0.1);
+  --scrollbar: #d5d5ce;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar);
+  border-radius: 3px;
+}
+
+.row-hover {
+  transition: background-color 0.12s ease;
+}
+.row-hover:hover {
+  background-color: var(--bg-surface-hover);
+}
+
+.btn-ghost {
+  color: var(--text-secondary);
+  border: 1px solid transparent;
+  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+.btn-ghost:hover {
+  background-color: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+
+.btn-outline {
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
+  background-color: transparent;
+  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+.btn-outline:hover {
+  background-color: var(--bg-surface-hover);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.r-check {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  border: 1.5px solid var(--border-strong);
+  background: transparent;
+  cursor: pointer;
+  display: inline-grid;
+  place-content: center;
+  flex-shrink: 0;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+.r-check:hover {
+  border-color: var(--text-secondary);
+}
+.r-check:checked {
+  background-color: var(--status-done);
+  border-color: var(--status-done);
+}
+.r-check:checked::after {
+  content: "";
+  width: 7px;
+  height: 4px;
+  border-left: 1.5px solid #ffffff;
+  border-bottom: 1.5px solid #ffffff;
+  transform: rotate(-45deg) translate(0.5px, -0.5px);
+}

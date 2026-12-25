@@ -1,0 +1,1662 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Relay · 个人事务中枢</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    /* ==================== 设计令牌：深色石墨 & 纸张浅色 ==================== */
+    :root,
+    [data-theme="dark"] {
+      --bg-app: #131416;
+      --bg-sidebar: #17181B;
+      --bg-surface: #1B1D21;
+      --bg-hover: #222429;
+      --bg-active: #272A30;
+      --border: #282B30;
+      --border-strong: #363A42;
+      --text-primary: #EAECEF;
+      --text-secondary: #9AA0A6;
+      --text-muted: #646A73;
+      --amber: #D99B38;
+      --amber-bg: rgba(217, 155, 56, 0.12);
+      --crimson: #D15858;
+      --crimson-bg: rgba(209, 88, 88, 0.12);
+      --sage: #5FA073;
+      --sage-bg: rgba(95, 160, 115, 0.12);
+      --scrollbar: #2D3036;
+    }
+
+    [data-theme="light"] {
+      --bg-app: #F6F6F3;
+      --bg-sidebar: #EFEFEB;
+      --bg-surface: #FFFFFF;
+      --bg-hover: #EAEAE4;
+      --bg-active: #E2E2DB;
+      --border: #E4E4DE;
+      --border-strong: #CFCFC7;
+      --text-primary: #1C1E21;
+      --text-secondary: #5F656D;
+      --text-muted: #8E959E;
+      --amber: #B87D1E;
+      --amber-bg: rgba(184, 125, 30, 0.10);
+      --crimson: #BD4444;
+      --crimson-bg: rgba(189, 68, 68, 0.10);
+      --sage: #3D7F52;
+      --sage-bg: rgba(61, 127, 82, 0.10);
+      --scrollbar: #D5D5CE;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background-color: var(--bg-app);
+      color: var(--text-primary);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Inter", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      font-size: 13px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .mono {
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .tabular { font-variant-numeric: tabular-nums; }
+
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--scrollbar); border-radius: 3px; }
+
+    .bg-app { background-color: var(--bg-app); }
+    .bg-sidebar { background-color: var(--bg-sidebar); }
+    .bg-surface { background-color: var(--bg-surface); }
+    .border-line { border-color: var(--border); }
+    .text-main { color: var(--text-primary); }
+    .text-sub { color: var(--text-secondary); }
+    .text-muted { color: var(--text-muted); }
+
+    .row-hover { transition: background-color 0.12s ease; }
+    .row-hover:hover { background-color: var(--bg-hover); }
+
+    .btn-ghost {
+      color: var(--text-secondary);
+      border: 1px solid transparent;
+      transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+    }
+    .btn-ghost:hover {
+      background-color: var(--bg-hover);
+      color: var(--text-primary);
+    }
+
+    .btn-outline {
+      color: var(--text-secondary);
+      border: 1px solid var(--border);
+      background-color: transparent;
+      transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+    }
+    .btn-outline:hover {
+      background-color: var(--bg-hover);
+      color: var(--text-primary);
+      border-color: var(--border-strong);
+    }
+
+    /* 极简复选框 */
+    .r-check {
+      appearance: none;
+      -webkit-appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 3px;
+      border: 1.5px solid var(--border-strong);
+      background: transparent;
+      cursor: pointer;
+      display: inline-grid;
+      place-content: center;
+      flex-shrink: 0;
+      transition: border-color 0.12s ease, background-color 0.12s ease;
+    }
+    .r-check:hover { border-color: var(--text-secondary); }
+    .r-check:checked {
+      background-color: var(--sage);
+      border-color: var(--sage);
+    }
+    .r-check:checked::after {
+      content: "";
+      width: 7px;
+      height: 4px;
+      border-left: 1.5px solid #FFFFFF;
+      border-bottom: 1.5px solid #FFFFFF;
+      transform: rotate(-45deg) translate(0.5px, -0.5px);
+    }
+  </style>
+</head>
+<body class="h-screen flex overflow-hidden select-none">
+
+  <!-- ==================== 左侧极窄导航栏 (220px) ==================== -->
+  <aside class="w-[220px] shrink-0 bg-sidebar border-r border-line flex flex-col justify-between h-full z-20">
+    <div>
+      <!-- 顶部 Logo 与日期 -->
+      <div class="h-[46px] px-3.5 border-b border-line flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="text-main">
+            <rect x="2" y="2" width="12" height="12" rx="2.5"/>
+            <line x1="2" y1="6.5" x2="14" y2="6.5"/>
+            <line x1="6.5" y1="6.5" x2="6.5" y2="14"/>
+          </svg>
+          <span class="font-semibold text-[13.5px] tracking-tight text-main">Relay</span>
+        </div>
+        <span class="mono text-[11px] text-muted">12/21 周一</span>
+      </div>
+
+      <!-- 主导航 -->
+      <nav class="p-2 space-y-0.5" id="sidebar-nav">
+        <!-- 动态渲染 Today / Waiting / Matters / People -->
+      </nav>
+
+      <!-- 次级导航 -->
+      <div class="px-2 pt-3 mt-2 border-t border-line">
+        <button onclick="openReviewModal()" class="w-full h-[30px] px-2.5 rounded-[5px] flex items-center justify-between btn-ghost text-[12.5px]">
+          <span class="flex items-center gap-2">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 2h6l3 3v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z"/>
+              <line x1="5.5" y1="8.5" x2="10.5" y2="8.5"/>
+              <line x1="5.5" y1="11.5" x2="8.5" y2="11.5"/>
+            </svg>
+            <span>沉淀与周报</span>
+          </span>
+          <span class="mono text-[10px] text-muted">Review</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 底部控制区：端切换 + 主题切换 -->
+    <div class="p-2.5 border-t border-line space-y-2">
+      <!-- 桌面端 / 手机副驾 分段开关 -->
+      <div class="grid grid-cols-2 p-0.5 rounded-[5px] bg-app border border-line">
+        <button id="mode-btn-desktop" onclick="setAppMode('desktop')" class="py-1 rounded-[4px] text-[11.5px] font-medium transition-colors">
+          桌面端
+        </button>
+        <button id="mode-btn-mobile" onclick="setAppMode('mobile')" class="py-1 rounded-[4px] text-[11.5px] font-medium transition-colors">
+          手机副驾
+        </button>
+      </div>
+
+      <!-- 主题切换 -->
+      <button id="theme-toggle-btn" onclick="toggleTheme()" class="w-full h-[28px] px-2.5 rounded-[5px] flex items-center justify-between btn-ghost text-[11.5px]">
+        <!-- 动态渲染 -->
+      </button>
+    </div>
+  </aside>
+
+  <!-- ==================== 右侧主区域 ==================== -->
+  <main class="flex-1 min-w-0 h-full flex flex-col bg-app relative overflow-hidden">
+
+    <!-- ########## A. 桌面端工作台 ########## -->
+    <div id="desktop-shell" class="flex-1 min-h-0 flex flex-col">
+      <!-- 视图内容容器 -->
+      <div id="desktop-workspace" class="flex-1 min-h-0 overflow-hidden flex flex-col">
+        <!-- 动态渲染 Today / Waiting / Matters / People -->
+      </div>
+
+      <!-- 底部常驻 Omni-Stream 全局倾倒区 -->
+      <div class="shrink-0 border-t border-line bg-sidebar px-4 py-2.5 relative z-10">
+        <!-- 可撤销变更摘要浮条 -->
+        <div id="undo-toast" class="hidden absolute -top-[42px] left-4 right-4 h-[34px] px-3 rounded-[5px] bg-surface border border-line flex items-center justify-between text-[12px]">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background-color: var(--sage);"></span>
+            <span id="undo-toast-text" class="text-main truncate"></span>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <button onclick="undoLastAction()" class="text-main hover:underline font-medium px-1.5 py-0.5 rounded-[3px] border border-line hover:border-[var(--border-strong)]">撤销</button>
+            <button onclick="hideUndoToast()" class="text-muted hover:text-main px-1">关闭</button>
+          </div>
+        </div>
+
+        <!-- 预设演示指令 Chips -->
+        <div class="flex items-center gap-1.5 mb-2 overflow-x-auto pb-0.5">
+          <span class="text-[11px] text-muted shrink-0">试试直接倾倒状态变更:</span>
+          <button onclick="runOmniInput('郭老师说接待不用跟进了，另外PPT要加一页教授简历')" class="shrink-0 text-[11px] text-sub hover:text-main bg-app border border-line hover:border-[var(--border-strong)] px-2 py-0.5 rounded-[4px] transition-colors">
+            郭老师说接待不用跟进了，另外PPT要加一页教授简历
+          </button>
+          <button onclick="runOmniInput('许高伟约到明天上午10点电话了')" class="shrink-0 text-[11px] text-sub hover:text-main bg-app border border-line hover:border-[var(--border-strong)] px-2 py-0.5 rounded-[4px] transition-colors">
+            许高伟约到明天上午10点电话了
+          </button>
+          <button onclick="runOmniInput('打款立项搞定了，开发票等财务下周回复')" class="shrink-0 text-[11px] text-sub hover:text-main bg-app border border-line hover:border-[var(--border-strong)] px-2 py-0.5 rounded-[4px] transition-colors">
+            打款立项搞定了，开发票等财务下周回复
+          </button>
+        </div>
+
+        <!-- 输入框 -->
+        <form onsubmit="handleOmniSubmit(event)" class="flex items-center gap-2 bg-app border border-line focus-within:border-[var(--border-strong)] rounded-[6px] px-3 h-[38px]">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="text-muted shrink-0">
+            <polyline points="4 6 7 9 4 12"/>
+            <line x1="9" y1="12" x2="13" y2="12"/>
+          </svg>
+          <input
+            id="omni-input"
+            type="text"
+            autocomplete="off"
+            placeholder="像发微信一样倾倒新任务、粘贴对话或更新状态（例如：xxx搞定了 / xxx等财务回复 / 明天10点电话）..."
+            class="flex-1 bg-transparent text-[13px] text-main placeholder:text-muted focus:outline-none select-text"
+          />
+          <span class="mono text-[10.5px] text-muted hidden sm:inline">⌘K</span>
+          <button type="submit" class="px-2.5 py-1 rounded-[4px] text-[12px] font-medium bg-[var(--text-primary)] text-[var(--bg-app)] hover:opacity-90 transition-opacity shrink-0">
+            发送
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <!-- ########## B. 手机副驾预览 ########## -->
+    <div id="mobile-shell" class="hidden flex-1 min-h-0 flex flex-col items-center justify-center p-4 overflow-y-auto bg-app">
+      <div class="mb-2.5 text-[11.5px] text-sub flex items-center gap-2">
+        <span class="w-1.5 h-1.5 rounded-full" style="background-color: var(--sage);"></span>
+        <span>数据与桌面端实时互通 — 可在此录入后切回桌面端查看</span>
+      </div>
+
+      <!-- 390x780 极简手机视口 -->
+      <div class="w-[390px] max-w-full h-[780px] max-h-[calc(100vh-76px)] bg-app border border-line rounded-[14px] flex flex-col overflow-hidden">
+        <!-- 手机顶栏 -->
+        <div class="h-[44px] px-4 border-b border-line bg-sidebar flex items-center justify-between shrink-0">
+          <div class="flex items-center gap-2">
+            <span class="font-semibold text-[13px] text-main">Relay 副驾</span>
+            <span class="mono text-[11px] text-muted">12/21</span>
+          </div>
+          <span id="mobile-header-stat" class="mono text-[11px] text-sub"></span>
+        </div>
+
+        <!-- 手机内容区 -->
+        <div id="mobile-content" class="flex-1 min-h-0 overflow-hidden flex flex-col">
+          <!-- 动态渲染 Stream 或 Today -->
+        </div>
+
+        <!-- 手机底部双 Tab -->
+        <div class="h-[46px] shrink-0 border-t border-line bg-sidebar grid grid-cols-2">
+          <button id="mob-tab-stream" onclick="setMobileTab('stream')" class="flex items-center justify-center gap-1.5 text-[12px] font-medium border-r border-line transition-colors">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M2.5 3.5h11v7.5h-6l-3 2.5V11h-2z"/>
+            </svg>
+            <span>速记流</span>
+          </button>
+          <button id="mob-tab-today" onclick="setMobileTab('today')" class="flex items-center justify-center gap-1.5 text-[12px] font-medium transition-colors">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="8" cy="8" r="5.5"/>
+              <polyline points="8 5 8 8 10.5 9.5"/>
+            </svg>
+            <span>今日</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- ==================== 催办话术弹窗 (轻量级) ==================== -->
+  <div id="ping-modal" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onclick="closeOnBackdrop(event, 'ping-modal')">
+    <div class="w-full max-w-md bg-surface border border-line rounded-[8px] overflow-hidden">
+      <div class="h-[40px] px-4 border-b border-line flex items-center justify-between">
+        <span id="ping-modal-title" class="text-[12.5px] font-semibold text-main">催办话术</span>
+        <button onclick="closeModal('ping-modal')" class="text-muted hover:text-main text-[12px]">关闭</button>
+      </div>
+      <div class="p-4 space-y-3">
+        <textarea id="ping-modal-text" rows="4" class="w-full bg-app border border-line rounded-[5px] p-3 text-[13px] text-main leading-relaxed focus:outline-none focus:border-[var(--border-strong)] resize-none select-text"></textarea>
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] text-muted">可直接粘贴至微信发送</span>
+          <button onclick="copyPingDraft()" class="px-3 py-1.5 rounded-[5px] text-[12px] font-medium bg-[var(--text-primary)] text-[var(--bg-app)] hover:opacity-90">复制话术</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 沉淀与周报弹窗 ==================== -->
+  <div id="review-modal" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onclick="closeOnBackdrop(event, 'review-modal')">
+    <div class="w-full max-w-2xl max-h-[84vh] bg-surface border border-line rounded-[8px] flex flex-col overflow-hidden">
+      <div class="h-[44px] px-4 border-b border-line flex items-center justify-between shrink-0">
+        <div class="flex items-center gap-4">
+          <span class="text-[13px] font-semibold text-main">沉淀与周报</span>
+          <div class="flex items-center gap-1">
+            <button id="rev-tab-weekly" onclick="setReviewTab('weekly')" class="px-2.5 py-1 rounded-[4px] text-[12px] font-medium">本周周报</button>
+            <button id="rev-tab-templates" onclick="setReviewTab('templates')" class="px-2.5 py-1 rounded-[4px] text-[12px] font-medium">复盘模板</button>
+          </div>
+        </div>
+        <button onclick="closeModal('review-modal')" class="text-muted hover:text-main text-[12px]">关闭</button>
+      </div>
+
+      <div id="review-modal-body" class="flex-1 overflow-y-auto p-4">
+        <!-- 动态渲染周报或模板 -->
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 极简操作提示 ==================== -->
+  <div id="mini-toast" class="hidden fixed top-4 right-4 z-[70] px-3 py-1.5 rounded-[5px] bg-surface border border-line text-[12px] text-main mono"></div>
+
+  <script>
+    // ==================== 1. 共享响应式状态 (初始真实数据) ====================
+    let nextId = 100;
+    const genId = (prefix) => `${prefix}_${++nextId}`;
+
+    const state = {
+      appMode: 'desktop',     // 'desktop' | 'mobile'
+      theme: 'dark',          // 'dark' | 'light'
+      activeView: 'today',    // 'today' | 'waiting' | 'matters' | 'people'
+      waitingFilter: 'all',   // 'all' | '外部协作' | '内部审批'
+      selectedMatterId: 'm_lecture',
+      selectedPerson: '郭老师',
+      mobileTab: 'stream',    // 'stream' | 'today'
+      reviewTab: 'weekly',    // 'weekly' | 'templates'
+      voiceDemoIndex: 0,
+      undoStack: [],
+
+      matters: [
+        {
+          id: 'm_lecture',
+          name: '党员公开课',
+          logs: [
+            { time: '12/19 14:20', text: '建立「党员公开课」脉络，拆解 PPT、教授介绍、名单与播控等 7 项子任务。' },
+            { time: '12/20 10:15', text: '已向郭老师发微信确认接待事宜，等待回复；已同步一鑫+靖峰对接影视播控。' }
+          ]
+        },
+        {
+          id: 'm_election',
+          name: '党员大会换届选举',
+          logs: [
+            { time: '12/20 16:40', text: '梳理换届选举现场物料：签到表、投票拍照及材料备案。' }
+          ]
+        },
+        {
+          id: 'm_finance',
+          name: '协议与财务流程',
+          logs: [
+            { time: '12/16 11:00', text: '演讲协议盖章审批、打款立项已提交内部审批流。' },
+            { time: '12/18 17:30', text: '演讲协议确认、生育津贴已办结归档。' }
+          ]
+        },
+        {
+          id: 'm_calls',
+          name: '电话盲盒',
+          logs: [
+            { time: '12/18 15:10', text: '已添加许高伟微信，等待对方回复具体可通话时间。' },
+            { time: '12/21 09:30', text: '与李清保敲定今天下午 16:00 电话沟通。' }
+          ]
+        },
+        {
+          id: 'm_daily',
+          name: '日常与社区事务',
+          logs: [
+            { time: '12/16 09:45', text: '工作台截图、更新乡党群办信息、学员访谈、党员海报信息发布已完成。' }
+          ]
+        }
+      ],
+
+      tasks: [
+        // 党员公开课
+        { id: 't1', matterId: 'm_lecture', title: '党员大会PPT', status: 'todo', focus: true, waitingOn: null, waitingType: null, daysWaiting: 0, dueTime: null, dueDay: null, assignee: null },
+        { id: 't2', matterId: 'm_lecture', title: '党课教授横版介绍', status: 'todo', focus: false, waitingOn: null, waitingType: null, daysWaiting: 0, dueTime: null, dueDay: null, assignee: null },
+        { id: 't3', matterId: 'm_lecture', title: '确认参会名单', status: 'todo', focus: true, waitingOn: null, waitingType: null, daysWaiting: 0, dueTime: null, dueDay: null, assignee: null },
+        { id: 't4', matterId: 'm_lecture', title: '签到名单', status: 'todo', focus: false, waitingOn: null, waitingType: null, daysWaiting: 0, dueTime: null, dueDay: null, assignee: null },
+        { id: 't5', matterId: 'm_lecture', title: '现场主持人', status: 'todo', focus: false, waitingOn: null, waitingType: null, daysWaiting: 0, dueTime: null, dueDay: null, assignee: null },
+        { id: 't6', matterId: 'm_lecture', title: '跟郭老师确认：接待是否需要跟进', status: 'waiting', focus: false, waitingOn: '郭老师', waitingType: '外部协作', daysWaiting: 2, dueTime: null, dueDay: null, assignee: '郭老师' },
+        { id: 't7', matterId: 'm_lecture', title: '对接影视播控', status: 'waiting', focus: false, waitingOn: '一鑫+靖峰', waitingType: '外部协作', daysWaiting: 1, dueTime: null, dueDay: null, assignee: '一鑫+靖峰' },
+
+        // 党员大会换届选举
+        { id: 't8', matterId: 'm_election', title: '准备签到表', status: 'todo', focus: false, waitingOn: null, waitingType: null, daysWaiting: 0, dueTime: null, dueDay: null, assignee: null },
+        { id: 't9', matterId: 'm_election', title: '投票等环节拍照安排', status: 'todo', focus: false, waitingOn: null, waitingType: null, daysWaiting: 0, dueTime: null, dueDay: null, assignee: null },
+        { id: 't10', matterId: 'm_election', title: '选举材料留存备案', status: 'todo', focus: false, waitingOn: null, waitingType: null, daysWaiting: 0, dueTime: null, dueDay: null, assignee: null },
+
+        // 协议与财务流程
+        { id: 't11', matterId: 'm_finance', title: '演讲协议盖章审批', status: 'waiting', focus: false, waitingOn: '法务/印章审批', waitingType: '内部审批', daysWaiting: 5, dueTime: null, dueDay: null, assignee: '法务/印章审批' },
+        { id: 't12', matterId: 'm_finance', title: '打款立项', status: 'waiting', focus: false, waitingOn: '财务审批', waitingType: '内部审批', daysWaiting: 5, dueTime: null, dueDay: null, assignee: '财务审批' },
+        { id: 't13', matterId: 'm_finance', title: '开发票', status: 'todo', focus: false, waitingOn: null, waitingType: null, daysWaiting: 5, dueTime: null, dueDay: null, assignee: null },
+        { id: 't14', matterId: 'm_finance', title: '安排接待', status: 'todo', focus: false, waitingOn: null, waitingType: null, daysWaiting: 5, dueTime: null, dueDay: null, assignee: null },
+        { id: 't15', matterId: 'm_finance', title: '演讲协议确认', status: 'done', focus: false, waitingOn: null, waitingType: null, daysWaiting: 0, dueTime: null, dueDay: null, assignee: null },
+        { id: 't16', matterId: 'm_finance', title: '生育津贴', status: 'done', focus: false, waitingOn: null, waitingType: null, daysWaiting: 0, dueTime: null, dueDay: null, assignee: null },
+
+        // 电话盲盒
+        { id: 't17', matterId: 'm_calls', title: '李清保电话沟通', status: 'scheduled', focus: true, waitingOn: null, waitingType: null, daysWaiting: 0, dueTime: '16:00', dueDay: '今日', assignee: '李清保' },
+        { id: 't18', matterId: 'm_calls', title: '许高伟：已添加微信待约时间', status: 'waiting', focus: false, waitingOn: '许高伟', waitingType: '外部协作', daysWaiting: 3, dueTime: null, dueDay: null, assignee: '许高伟' },
+
+        // 日常与社区事务
+        { id: 't19', matterId: 'm_daily', title: '社区的联欢会赞助对接', status: 'todo', focus: false, waitingOn: null, waitingType: null, daysWaiting: 0, dueTime: null, dueDay: null, assignee: null },
+        { id: 't20', matterId: 'm_daily', title: '发放品牌调研问卷', status: 'todo', focus: true, waitingOn: null, waitingType: null, daysWaiting: 5, dueTime: null, dueDay: null, assignee: null },
+        { id: 't21', matterId: 'm_daily', title: '工作台截图', status: 'done', focus: false, waitingOn: null, waitingType: null, daysWaiting: 0, dueTime: null, dueDay: null, assignee: null },
+        { id: 't22', matterId: 'm_daily', title: '更新乡党群办信息', status: 'done', focus: false, waitingOn: null, waitingType: null, daysWaiting: 0, dueTime: null, dueDay: null, assignee: null },
+        { id: 't23', matterId: 'm_daily', title: '学员访谈', status: 'done', focus: false, waitingOn: null, waitingType: null, daysWaiting: 0, dueTime: null, dueDay: null, assignee: null },
+        { id: 't24', matterId: 'm_daily', title: '党员海报信息发布', status: 'done', focus: false, waitingOn: null, waitingType: null, daysWaiting: 0, dueTime: null, dueDay: null, assignee: null }
+      ],
+
+      templates: [
+        {
+          id: 'tpl_1',
+          name: '活动/公开课筹备标准清单',
+          items: [
+            '确认主讲人简介与横版海报物料',
+            '制作活动主视觉与现场 PPT',
+            '收集并最终确认参会名单',
+            '打印现场签到表与座位指引',
+            '确认现场主持人及串词',
+            '对接影视播控与现场音响测试',
+            '确认嘉宾接待与茶歇安排'
+          ]
+        }
+      ],
+
+      streamMessages: [
+        {
+          id: 'sm_1',
+          role: 'user',
+          time: '09:30',
+          text: '李清保约到今天下午4点电话'
+        },
+        {
+          id: 'sm_2',
+          role: 'agent',
+          time: '09:30',
+          text: '已设为今日时间锚点：16:00 李清保电话沟通（归属：电话盲盒）'
+        }
+      ]
+    };
+
+    // ==================== 2. 状态快照与撤销 ====================
+    function saveSnapshot() {
+      state.undoStack.push(JSON.parse(JSON.stringify({
+        matters: state.matters,
+        tasks: state.tasks,
+        streamMessages: state.streamMessages
+      })));
+      if (state.undoStack.length > 15) state.undoStack.shift();
+    }
+
+    function undoLastAction() {
+      if (!state.undoStack.length) return;
+      const snap = state.undoStack.pop();
+      state.matters = snap.matters;
+      state.tasks = snap.tasks;
+      state.streamMessages = snap.streamMessages;
+      hideUndoToast();
+      renderAll();
+      showMiniToast('已撤销上次变更');
+    }
+
+    // ==================== 3. 辅助查询 ====================
+    function getMatterName(matterId) {
+      const m = state.matters.find(x => x.id === matterId);
+      return m ? m.name : '日常与社区事务';
+    }
+
+    function getAllPeople() {
+      const map = new Map();
+      state.tasks.forEach(t => {
+        const p = t.waitingOn || t.assignee;
+        if (!p) return;
+        if (!map.has(p)) map.set(p, { name: p, waiting: [], related: [], done: [] });
+        const bucket = map.get(p);
+        if (t.status === 'done') bucket.done.push(t);
+        else if (t.status === 'waiting') bucket.waiting.push(t);
+        else bucket.related.push(t);
+      });
+      return Array.from(map.values()).sort((a, b) => (b.waiting.length + b.related.length) - (a.waiting.length + a.related.length));
+    }
+
+    function nowTimeStr() {
+      const d = new Date();
+      return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // ==================== 4. 核心 Omni-Stream 智能解析引擎 ====================
+    function runOmniInput(rawText) {
+      const text = (rawText || '').trim();
+      if (!text) return;
+
+      saveSnapshot();
+      const timeStr = nowTimeStr();
+      const changes = { done: 0, updated: 0, added: 0, logs: 0 };
+      const receipts = [];
+
+      // 记录到手机流
+      state.streamMessages.push({ id: genId('sm'), role: 'user', time: timeStr, text });
+
+      // 拆分多句（按逗号、分号、换行或“另外”）
+      const clauses = text
+        .replace(/，另外|，还有|；|\n/g, '|')
+        .split('|')
+        .map(s => s.trim())
+        .filter(Boolean);
+
+      // 针对预设经典场景与通用自然语言的混合解析
+      clauses.forEach(clause => {
+        // 规则 A：完成 / 不用跟进 / 搞定
+        if (/(不用跟进|搞定了?|完成了?|已办结|\[done\]|ok)/i.test(clause)) {
+          let matched = null;
+          if (clause.includes('郭老师') || clause.includes('接待')) {
+            matched = state.tasks.find(t => t.status !== 'done' && (t.title.includes('郭老师') || t.title.includes('接待')));
+          } else if (clause.includes('打款') || clause.includes('立项')) {
+            matched = state.tasks.find(t => t.status !== 'done' && t.title.includes('打款立项'));
+          } else {
+            // 模糊匹配现有未完成任务
+            matched = state.tasks.find(t => t.status !== 'done' && clause.includes(t.title.slice(0, 3)));
+          }
+
+          if (matched) {
+            matched.status = 'done';
+            matched.focus = false;
+            changes.done++;
+            receipts.push(`完成「${matched.title}」`);
+            appendMatterLog(matched.matterId, `12/21 ${timeStr}`, `状态更新：${clause}（已标记完成）`);
+            changes.logs++;
+            return;
+          }
+        }
+
+        // 规则 B：明确时间日程（如“许高伟约到明天上午10点电话了”）
+        const timeMatch = clause.match(/(今天|明天|后天)?(上午|下午|晚上)?(\d{1,2})点(?:(\d{1,2})分|半)?/);
+        if (timeMatch) {
+          const day = timeMatch[1] || '今日';
+          const period = timeMatch[2] || '';
+          let hour = parseInt(timeMatch[3], 10);
+          const min = timeMatch[4] ? parseInt(timeMatch[4], 10) : (timeMatch[0].includes('半') ? 30 : 0);
+          if ((period === '下午' || period === '晚上') && hour < 12) hour += 12;
+          const formattedTime = `${String(hour).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+
+          // 尝试匹配已有任务（例如许高伟）
+          const existing = state.tasks.find(t => t.status !== 'done' && (
+            (clause.includes('许高伟') && t.title.includes('许高伟')) ||
+            (t.assignee && clause.includes(t.assignee))
+          ));
+
+          if (existing) {
+            existing.status = 'scheduled';
+            existing.dueTime = formattedTime;
+            existing.dueDay = day;
+            existing.focus = true;
+            existing.title = clause.replace(/了$/, '');
+            existing.waitingOn = null;
+            existing.waitingType = null;
+            changes.updated++;
+            receipts.push(`转为日程「${day} ${formattedTime} ${existing.title}」`);
+            appendMatterLog(existing.matterId, `12/21 ${timeStr}`, `已约妥时间：${clause}`);
+            changes.logs++;
+          } else {
+            const person = extractPersonName(clause);
+            const matterId = inferMatterId(clause);
+            state.tasks.unshift({
+              id: genId('t'),
+              matterId,
+              title: clause.replace(/了$/, ''),
+              status: 'scheduled',
+              focus: true,
+              waitingOn: null,
+              waitingType: null,
+              daysWaiting: 0,
+              dueTime: formattedTime,
+              dueDay: day,
+              assignee: person
+            });
+            changes.added++;
+            receipts.push(`新增日程「${day} ${formattedTime}」`);
+            appendMatterLog(matterId, `12/21 ${timeStr}`, `新增日程：${clause}`);
+            changes.logs++;
+          }
+          return;
+        }
+
+        // 规则 C：转入等待 / 等回复 / 审批
+        if (/(等.+回复|等.+确认|等.+审批|待.+回复|卡在)/.test(clause)) {
+          const waitPersonMatch = clause.match(/等([\u4e00-\u9fa5A-Za-z0-9_+]{1,6}?)(?:下周|明天|今天)?(?:回复|确认|审批|盖章|反馈)/);
+          const waitingOn = waitPersonMatch ? waitPersonMatch[1] : (extractPersonName(clause) || '相关方');
+          const waitingType = /(财务|法务|审批|印章|领导)/.test(waitingOn) ? '内部审批' : '外部协作';
+
+          const existing = state.tasks.find(t => t.status !== 'done' && (
+            (clause.includes('开发票') && t.title.includes('开发票')) ||
+            clause.includes(t.title.slice(0, 3))
+          ));
+
+          if (existing) {
+            existing.status = 'waiting';
+            existing.waitingOn = waitingOn;
+            existing.waitingType = waitingType;
+            existing.assignee = waitingOn;
+            existing.daysWaiting = Math.max(1, existing.daysWaiting || 1);
+            changes.updated++;
+            receipts.push(`「${existing.title}」转入等待（${waitingOn}）`);
+            appendMatterLog(existing.matterId, `12/21 ${timeStr}`, `进度更新：${clause}`);
+            changes.logs++;
+          } else {
+            const matterId = inferMatterId(clause);
+            state.tasks.unshift({
+              id: genId('t'),
+              matterId,
+              title: clause,
+              status: 'waiting',
+              focus: false,
+              waitingOn,
+              waitingType,
+              daysWaiting: 1,
+              dueTime: null,
+              dueDay: null,
+              assignee: waitingOn
+            });
+            changes.added++;
+            receipts.push(`新增等待项「${clause}」`);
+            appendMatterLog(matterId, `12/21 ${timeStr}`, `新增等待：${clause}`);
+            changes.logs++;
+          }
+          return;
+        }
+
+        // 规则 D：新增普通子任务 / 事项
+        const matterId = inferMatterId(clause);
+        const person = extractPersonName(clause);
+        const cleanTitle = clause.replace(/^(另外|还有|新增|记得)\s*/, '');
+        state.tasks.unshift({
+          id: genId('t'),
+          matterId,
+          title: cleanTitle,
+          status: 'todo',
+          focus: false,
+          waitingOn: null,
+          waitingType: null,
+          daysWaiting: 0,
+          dueTime: null,
+          dueDay: null,
+          assignee: person
+        });
+        changes.added++;
+        receipts.push(`新增「${cleanTitle}」至 ${getMatterName(matterId)}`);
+        appendMatterLog(matterId, `12/21 ${timeStr}`, `新增待办：${cleanTitle}`);
+        changes.logs++;
+      });
+
+      const summaryParts = [];
+      if (changes.done) summaryParts.push(`完成 ${changes.done} 项`);
+      if (changes.updated) summaryParts.push(`更新 ${changes.updated} 项`);
+      if (changes.added) summaryParts.push(`新增 ${changes.added} 项`);
+      if (changes.logs) summaryParts.push(`记录脉络 ${changes.logs} 条`);
+      const summaryText = `已更新：${summaryParts.join(' · ')}`;
+
+      state.streamMessages.push({
+        id: genId('sm'),
+        role: 'agent',
+        time: timeStr,
+        text: receipts.join('；'),
+        summary: summaryText
+      });
+
+      const omniInput = document.getElementById('omni-input');
+      if (omniInput) omniInput.value = '';
+
+      renderAll();
+      showUndoToast(summaryText);
+    }
+
+    function appendMatterLog(matterId, time, text) {
+      const m = state.matters.find(x => x.id === matterId);
+      if (m) m.logs.unshift({ time, text });
+    }
+
+    function inferMatterId(text) {
+      if (/(PPT|教授|党课|公开课|郭老师|播控|一鑫|靖峰|主持)/.test(text)) return 'm_lecture';
+      if (/(换届|选举|投票|备案)/.test(text)) return 'm_election';
+      if (/(协议|盖章|打款|立项|发票|财务|审批)/.test(text)) return 'm_finance';
+      if (/(电话|许高伟|李清保|盲盒)/.test(text)) return 'm_calls';
+      return 'm_daily';
+    }
+
+    function extractPersonName(text) {
+      const known = ['郭老师', '一鑫+靖峰', '许高伟', '李清保', '财务审批', '法务/印章审批'];
+      for (const k of known) {
+        if (text.includes(k)) return k;
+      }
+      const m = text.match(/([\u4e00-\u9fa5]{1,2}(?:老师|主任|总|经理|书记|处长))/);
+      return m ? m[1] : null;
+    }
+
+    function handleOmniSubmit(e) {
+      e.preventDefault();
+      const input = document.getElementById('omni-input');
+      runOmniInput(input.value);
+    }
+
+    // ==================== 5. 渲染总控 ====================
+    function renderAll() {
+      renderSidebar();
+      renderDesktopWorkspace();
+      renderMobileShell();
+    }
+
+    function renderSidebar() {
+      const todayCount = state.tasks.filter(t => t.status === 'scheduled' || (t.focus && t.status !== 'done') || (t.status === 'waiting' && t.daysWaiting >= 2)).length;
+      const waitingCount = state.tasks.filter(t => t.status === 'waiting').length;
+      const mattersCount = state.matters.length;
+      const peopleCount = getAllPeople().length;
+
+      const navItems = [
+        {
+          id: 'today', label: '今日作战台', count: todayCount, accent: '',
+          icon: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.5"/><polyline points="8 5 8 8 10.5 9.5"/></svg>`
+        },
+        {
+          id: 'waiting', label: '等待雷达', count: waitingCount, accent: waitingCount > 0 ? 'var(--amber)' : '',
+          icon: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="2"/><line x1="8" y1="2.5" x2="8" y2="6"/></svg>`
+        },
+        {
+          id: 'matters', label: '项目脉络', count: mattersCount, accent: '',
+          icon: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><line x1="2.5" y1="6.5" x2="13.5" y2="6.5"/></svg>`
+        },
+        {
+          id: 'people', label: '协作人', count: peopleCount, accent: '',
+          icon: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="5.5" r="2.5"/><path d="M3 13.5c.8-2.4 2.8-3.5 5-3.5s4.2 1.1 5 3.5"/></svg>`
+        }
+      ];
+
+      document.getElementById('sidebar-nav').innerHTML = navItems.map(item => {
+        const active = state.appMode === 'desktop' && state.activeView === item.id;
+        return `
+          <button onclick="setView('${item.id}')" class="w-full h-[32px] px-2.5 rounded-[5px] flex items-center justify-between text-[12.5px] transition-colors ${
+            active ? 'bg-[var(--bg-active)] text-main font-medium' : 'text-sub hover:text-main hover:bg-[var(--bg-hover)]'
+          }">
+            <span class="flex items-center gap-2">${item.icon}<span>${item.label}</span></span>
+            <span class="mono text-[11px] px-1.5 py-0.5 rounded-[3px]" style="${item.accent ? `color:${item.accent}; background:var(--amber-bg);` : 'color:var(--text-muted);'}">${item.count}</span>
+          </button>
+        `;
+      }).join('');
+
+      // 端切换按钮样式
+      const btnD = document.getElementById('mode-btn-desktop');
+      const btnM = document.getElementById('mode-btn-mobile');
+      if (state.appMode === 'desktop') {
+        btnD.style.backgroundColor = 'var(--bg-active)';
+        btnD.style.color = 'var(--text-primary)';
+        btnM.style.backgroundColor = 'transparent';
+        btnM.style.color = 'var(--text-secondary)';
+      } else {
+        btnM.style.backgroundColor = 'var(--bg-active)';
+        btnM.style.color = 'var(--text-primary)';
+        btnD.style.backgroundColor = 'transparent';
+        btnD.style.color = 'var(--text-secondary)';
+      }
+
+      // 主题按钮
+      document.getElementById('theme-toggle-btn').innerHTML = state.theme === 'dark'
+        ? `<span class="flex items-center gap-2"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M13.2 9.8A5.5 5.5 0 0 1 6.2 2.8a5.5 5.5 0 1 0 7 7z"/></svg><span>深色石墨</span></span><span class="mono text-[10px] text-muted">Dark</span>`
+        : `<span class="flex items-center gap-2"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="3"/><line x1="8" y1="1.5" x2="8" y2="3"/><line x1="8" y1="13" x2="8" y2="14.5"/><line x1="1.5" y1="8" x2="3" y2="8"/><line x1="13" y1="8" x2="14.5" y2="8"/></svg><span>纸张浅色</span></span><span class="mono text-[10px] text-muted">Light</span>`;
+    }
+
+    function renderDesktopWorkspace() {
+      const desktopShell = document.getElementById('desktop-shell');
+      const mobileShell = document.getElementById('mobile-shell');
+      desktopShell.classList.toggle('hidden', state.appMode !== 'desktop');
+      mobileShell.classList.toggle('hidden', state.appMode !== 'mobile');
+      if (state.appMode !== 'desktop') return;
+
+      const ws = document.getElementById('desktop-workspace');
+      if (state.activeView === 'today') ws.innerHTML = renderTodayView();
+      else if (state.activeView === 'waiting') ws.innerHTML = renderWaitingView();
+      else if (state.activeView === 'matters') ws.innerHTML = renderMattersView();
+      else if (state.activeView === 'people') ws.innerHTML = renderPeopleView();
+    }
+
+    // ==================== 6. VIEW 1: Today (今日作战台) ====================
+    function renderTodayView() {
+      const scheduled = state.tasks.filter(t => t.status === 'scheduled');
+      const focusList = state.tasks.filter(t => t.focus && t.status !== 'done' && t.status !== 'scheduled');
+      const pingList = state.tasks.filter(t => t.status === 'waiting' && t.daysWaiting >= 2).sort((a, b) => b.daysWaiting - a.daysWaiting);
+
+      return `
+        <div class="h-full overflow-y-auto">
+          <div class="max-w-4xl mx-auto px-6 py-5 space-y-6">
+            <!-- 页头 -->
+            <div class="flex items-baseline justify-between border-b border-line pb-3">
+              <div class="flex items-baseline gap-2.5">
+                <h1 class="text-[16px] font-semibold tracking-tight text-main">今日作战台</h1>
+                <span class="mono text-[12px] text-muted">2026-12-21 · 周一</span>
+              </div>
+              <span class="mono text-[11.5px] text-sub">焦点 ${focusList.length} · 待催 ${pingList.length}</span>
+            </div>
+
+            <!-- 1. 时间锚点 -->
+            <section>
+              <div class="flex items-center justify-between mb-2">
+                <h2 class="text-[11px] font-semibold tracking-[0.06em] uppercase text-sub">时间锚点 · Time Anchors</h2>
+                <span class="mono text-[11px] text-muted">${scheduled.length}</span>
+              </div>
+              <div class="border border-line rounded-[6px] bg-surface divide-y divide-[var(--border)]">
+                ${scheduled.length === 0 ? `<div class="px-4 py-3 text-[12px] text-muted">今日暂无定死时间的日程</div>` : scheduled.map(t => `
+                  <div class="px-3.5 py-2.5 flex items-center justify-between gap-3 row-hover">
+                    <div class="flex items-center gap-3 min-w-0">
+                      <input type="checkbox" onchange="toggleTaskDone('${t.id}')" class="r-check" />
+                      <span class="mono text-[12px] px-1.5 py-0.5 rounded-[3px] shrink-0" style="color:var(--amber); background:var(--amber-bg);">${escapeHtml(t.dueDay || '今日')} ${escapeHtml(t.dueTime)}</span>
+                      <span class="text-[13px] text-main font-medium truncate">${escapeHtml(t.title)}</span>
+                      <span class="text-[11.5px] text-muted truncate hidden sm:inline">${escapeHtml(getMatterName(t.matterId))}</span>
+                    </div>
+                    <button onclick="downloadICS('${t.id}')" class="btn-outline px-2 py-0.5 rounded-[4px] mono text-[11px] shrink-0">导出 .ics</button>
+                  </div>
+                `).join('')}
+              </div>
+            </section>
+
+            <!-- 2. 今日焦点 -->
+            <section>
+              <div class="flex items-center justify-between mb-2">
+                <h2 class="text-[11px] font-semibold tracking-[0.06em] uppercase text-sub">今日焦点 · Today's Focus</h2>
+                <span class="mono text-[11px] text-muted">${focusList.length}</span>
+              </div>
+              <div class="border border-line rounded-[6px] bg-surface divide-y divide-[var(--border)]">
+                ${focusList.length === 0 ? `<div class="px-4 py-3 text-[12px] text-muted">今日焦点已全部清零，可从项目脉络或等待雷达中挑选加入</div>` : focusList.map(t => `
+                  <div class="px-3.5 py-2.5 flex items-center justify-between gap-3 row-hover group">
+                    <div class="flex items-center gap-3 min-w-0">
+                      <input type="checkbox" onchange="toggleTaskDone('${t.id}')" class="r-check" />
+                      <span class="text-[13px] text-main truncate">${escapeHtml(t.title)}</span>
+                      <span class="text-[11.5px] text-muted truncate">${escapeHtml(getMatterName(t.matterId))}</span>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                      ${t.daysWaiting >= 4 ? `<span class="mono text-[11px] px-1.5 py-0.5 rounded-[3px]" style="color:var(--crimson); background:var(--crimson-bg);">滞留 ${t.daysWaiting}d</span>` : ''}
+                      <button onclick="toggleFocus('${t.id}')" class="opacity-0 group-hover:opacity-100 text-[11.5px] text-muted hover:text-main transition-opacity">移出焦点</button>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            </section>
+
+            <!-- 3. 今日该催 -->
+            <section>
+              <div class="flex items-center justify-between mb-2">
+                <h2 class="text-[11px] font-semibold tracking-[0.06em] uppercase" style="color:var(--amber);">今日该催 · Ping Today</h2>
+                <span class="mono text-[11px] text-muted">${pingList.length}</span>
+              </div>
+              <div class="border border-line rounded-[6px] bg-surface divide-y divide-[var(--border)]">
+                ${pingList.length === 0 ? `<div class="px-4 py-3 text-[12px] text-muted">暂无超期等待项，所有外部协作推进正常</div>` : pingList.map(t => {
+                  const isCrit = t.daysWaiting >= 4;
+                  return `
+                    <div class="px-3.5 py-2.5 flex items-center justify-between gap-3 row-hover">
+                      <div class="flex items-center gap-3 min-w-0 flex-1">
+                        <span class="mono text-[11px] px-1.5 py-0.5 rounded-[3px] shrink-0" style="color:${isCrit ? 'var(--crimson)' : 'var(--amber)'}; background:${isCrit ? 'var(--crimson-bg)' : 'var(--amber-bg)'};">已等 ${t.daysWaiting} 天</span>
+                        <span class="text-[13px] text-main truncate">${escapeHtml(t.title)}</span>
+                        <span class="text-[11.5px] text-sub shrink-0">@${escapeHtml(t.waitingOn)}</span>
+                      </div>
+                      <div class="flex items-center gap-1.5 shrink-0">
+                        <button onclick="openPingModal('${t.id}')" class="btn-outline px-2 py-1 rounded-[4px] text-[11.5px]">催办话术</button>
+                        <button onclick="advanceWaitingTask('${t.id}')" class="btn-outline px-2 py-1 rounded-[4px] text-[11.5px]">收到推进</button>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </section>
+          </div>
+        </div>
+      `;
+    }
+
+    // ==================== 7. VIEW 2: Waiting (等待与审批雷达) ====================
+    function renderWaitingView() {
+      let list = state.tasks.filter(t => t.status === 'waiting');
+      if (state.waitingFilter !== 'all') {
+        list = list.filter(t => t.waitingType === state.waitingFilter);
+      }
+      list.sort((a, b) => b.daysWaiting - a.daysWaiting);
+
+      const tabs = ['all', '外部协作', '内部审批'];
+      const tabLabels = { all: '全部等待', '外部协作': '外部协作', '内部审批': '内部审批' };
+
+      return `
+        <div class="h-full flex flex-col">
+          <!-- 顶部标题与筛选 -->
+          <div class="px-6 py-4 border-b border-line flex items-center justify-between gap-4 shrink-0">
+            <div class="flex items-center gap-3">
+              <h1 class="text-[15px] font-semibold text-main">等待与审批雷达</h1>
+              <span class="mono text-[11.5px] text-muted">${list.length} 项挂起中</span>
+            </div>
+            <div class="flex items-center gap-1 p-0.5 rounded-[5px] bg-sidebar border border-line">
+              ${tabs.map(tab => `
+                <button onclick="setWaitingFilter('${tab}')" class="px-2.5 py-1 rounded-[4px] text-[12px] transition-colors ${
+                  state.waitingFilter === tab ? 'bg-[var(--bg-active)] text-main font-medium' : 'text-sub hover:text-main'
+                }">${tabLabels[tab]}</button>
+              `).join('')}
+            </div>
+          </div>
+
+          <!-- 高密度表格 -->
+          <div class="flex-1 overflow-y-auto px-6 py-4">
+            <div class="border border-line rounded-[6px] bg-surface overflow-x-auto">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="border-b border-line text-[11px] text-muted uppercase tracking-wider">
+                    <th class="py-2.5 px-3.5 font-medium">事项名称</th>
+                    <th class="py-2.5 px-3 font-medium">归属脉络</th>
+                    <th class="py-2.5 px-3 font-medium">卡在谁手里</th>
+                    <th class="py-2.5 px-3 font-medium">已等待</th>
+                    <th class="py-2.5 px-3.5 font-medium text-right">操作</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-[var(--border)]">
+                  ${list.length === 0 ? `
+                    <tr><td colspan="5" class="py-8 text-center text-[12px] text-muted">当前筛选下无等待事项</td></tr>
+                  ` : list.map(t => {
+                    const isCrit = t.daysWaiting >= 4;
+                    const isWarn = t.daysWaiting >= 2 && t.daysWaiting < 4;
+                    const badgeStyle = isCrit
+                      ? 'color:var(--crimson); background:var(--crimson-bg);'
+                      : (isWarn ? 'color:var(--amber); background:var(--amber-bg);' : 'color:var(--text-secondary); background:var(--bg-hover);');
+                    return `
+                      <tr class="row-hover">
+                        <td class="py-2.5 px-3.5 text-[13px] text-main font-medium">${escapeHtml(t.title)}</td>
+                        <td class="py-2.5 px-3 text-[12px] text-sub">${escapeHtml(getMatterName(t.matterId))}</td>
+                        <td class="py-2.5 px-3 text-[12px] text-main">
+                          <span>${escapeHtml(t.waitingOn)}</span>
+                          <span class="ml-1.5 text-[10.5px] text-muted">${escapeHtml(t.waitingType || '')}</span>
+                        </td>
+                        <td class="py-2.5 px-3">
+                          <span class="mono text-[11px] px-1.5 py-0.5 rounded-[3px]" style="${badgeStyle}">${t.daysWaiting}d</span>
+                        </td>
+                        <td class="py-2.5 px-3.5 text-right whitespace-nowrap space-x-1.5">
+                          <button onclick="openPingModal('${t.id}')" class="btn-outline px-2 py-0.5 rounded-[4px] text-[11.5px]">催办话术</button>
+                          <button onclick="advanceWaitingTask('${t.id}')" class="btn-outline px-2 py-0.5 rounded-[4px] text-[11.5px]">收到推进</button>
+                          <button onclick="toggleFocus('${t.id}')" class="btn-outline px-2 py-0.5 rounded-[4px] text-[11.5px] ${t.focus ? 'text-main border-[var(--border-strong)]' : ''}">${t.focus ? '已在焦点' : '设为焦点'}</button>
+                        </td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // ==================== 8. VIEW 3: Matters (事项与项目脉络) ====================
+    function renderMattersView() {
+      const activeMatter = state.matters.find(m => m.id === state.selectedMatterId) || state.matters[0];
+      const mTasks = state.tasks.filter(t => t.matterId === activeMatter.id);
+      const todoCount = mTasks.filter(t => t.status === 'todo' || t.status === 'scheduled').length;
+      const waitCount = mTasks.filter(t => t.status === 'waiting').length;
+      const doneCount = mTasks.filter(t => t.status === 'done').length;
+
+      return `
+        <div class="h-full flex min-h-0">
+          <!-- 左栏：项目脉络列表 -->
+          <div class="w-[260px] shrink-0 border-r border-line bg-sidebar flex flex-col">
+            <div class="h-[46px] px-4 border-b border-line flex items-center justify-between shrink-0">
+              <span class="text-[12.5px] font-semibold text-main">项目脉络</span>
+              <span class="mono text-[11px] text-muted">${state.matters.length}</span>
+            </div>
+            <div class="flex-1 overflow-y-auto p-2 space-y-1">
+              ${state.matters.map(m => {
+                const tasks = state.tasks.filter(t => t.matterId === m.id);
+                const done = tasks.filter(t => t.status === 'done').length;
+                const pct = tasks.length ? Math.round((done / tasks.length) * 100) : 0;
+                const selected = m.id === activeMatter.id;
+                return `
+                  <button onclick="selectMatter('${m.id}')" class="w-full text-left px-3 py-2.5 rounded-[5px] transition-colors ${
+                    selected ? 'bg-[var(--bg-active)]' : 'hover:bg-[var(--bg-hover)]'
+                  }">
+                    <div class="flex items-center justify-between gap-2 mb-1.5">
+                      <span class="text-[13px] ${selected ? 'text-main font-medium' : 'text-sub'} truncate">${escapeHtml(m.name)}</span>
+                      <span class="mono text-[11px] text-muted shrink-0">${done}/${tasks.length}</span>
+                    </div>
+                    <div class="w-full h-[2px] bg-[var(--border)] overflow-hidden">
+                      <div class="h-full transition-all" style="width:${pct}%; background-color:${pct === 100 ? 'var(--sage)' : 'var(--text-secondary)'};"></div>
+                    </div>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
+
+          <!-- 右栏：脉络详情画布 -->
+          <div class="flex-1 min-w-0 overflow-y-auto px-6 py-5 space-y-6">
+            <!-- 头部 -->
+            <div class="flex items-start justify-between gap-4 border-b border-line pb-3.5">
+              <div>
+                <h1 class="text-[16px] font-semibold text-main">${escapeHtml(activeMatter.name)}</h1>
+                <div class="mt-1 mono text-[11.5px] text-sub flex items-center gap-3">
+                  <span>进行中 ${todoCount}</span>
+                  <span style="color:var(--amber);">等待中 ${waitCount}</span>
+                  <span style="color:var(--sage);">已完成 ${doneCount}</span>
+                </div>
+              </div>
+              <button onclick="saveMatterAsTemplate('${activeMatter.id}')" class="btn-outline px-2.5 py-1 rounded-[5px] text-[12px] shrink-0">存为复盘模板</button>
+            </div>
+
+            <!-- 子任务清单 -->
+            <section>
+              <div class="flex items-center justify-between mb-2">
+                <h2 class="text-[11px] font-semibold tracking-[0.06em] uppercase text-sub">任务清单</h2>
+              </div>
+              <div class="border border-line rounded-[6px] bg-surface divide-y divide-[var(--border)]">
+                ${mTasks.map(t => {
+                  const statusLabel = t.status === 'done' ? '完成' : (t.status === 'waiting' ? '等待' : (t.status === 'scheduled' ? '日程' : '待办'));
+                  const statusColor = t.status === 'done' ? 'var(--sage)' : (t.status === 'waiting' ? 'var(--amber)' : 'var(--text-secondary)');
+                  return `
+                    <div class="px-3.5 py-2 flex items-center justify-between gap-3 row-hover">
+                      <div class="flex items-center gap-2.5 min-w-0 flex-1">
+                        <input type="checkbox" ${t.status === 'done' ? 'checked' : ''} onchange="toggleTaskDone('${t.id}')" class="r-check" />
+                        <span class="text-[13px] ${t.status === 'done' ? 'line-through text-muted' : 'text-main'} truncate">${escapeHtml(t.title)}</span>
+                      </div>
+                      <div class="flex items-center gap-2 shrink-0">
+                        ${t.assignee ? `<span class="mono text-[11px] text-sub">@${escapeHtml(t.assignee)}</span>` : ''}
+                        <button onclick="cycleTaskStatus('${t.id}')" class="mono text-[11px] px-1.5 py-0.5 rounded-[3px] border border-line hover:border-[var(--border-strong)]" style="color:${statusColor};" title="点击切换状态">${statusLabel}</button>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+                <!-- 快速新增子任务 -->
+                <form onsubmit="addSubtask(event, '${activeMatter.id}')" class="px-3.5 py-2 flex items-center gap-2">
+                  <span class="text-muted text-[13px]">+</span>
+                  <input id="new-subtask-input" type="text" placeholder="添加子任务，按回车确认..." class="flex-1 bg-transparent text-[12.5px] text-main placeholder:text-muted focus:outline-none select-text" />
+                </form>
+              </div>
+            </section>
+
+            <!-- 脉络时间线 -->
+            <section>
+              <div class="flex items-center justify-between mb-2">
+                <h2 class="text-[11px] font-semibold tracking-[0.06em] uppercase text-sub">脉络时间线 · Context Log</h2>
+                <span class="mono text-[11px] text-muted">${activeMatter.logs.length} 条记录</span>
+              </div>
+              <div class="border border-line rounded-[6px] bg-surface divide-y divide-[var(--border)]">
+                ${activeMatter.logs.map(log => `
+                  <div class="px-3.5 py-2.5 flex items-baseline gap-4">
+                    <span class="mono text-[11px] text-muted shrink-0 w-[86px]">${escapeHtml(log.time)}</span>
+                    <span class="text-[12.5px] text-sub leading-relaxed">${escapeHtml(log.text)}</span>
+                  </div>
+                `).join('')}
+              </div>
+            </section>
+          </div>
+        </div>
+      `;
+    }
+
+    // ==================== 9. VIEW 4: People (协作人视图) ====================
+    function renderPeopleView() {
+      const people = getAllPeople();
+      if (!people.find(p => p.name === state.selectedPerson) && people.length) {
+        state.selectedPerson = people[0].name;
+      }
+      const active = people.find(p => p.name === state.selectedPerson);
+
+      // 收集历史对接记录（从各项目 logs 中匹配人名）
+      const logs = [];
+      if (active) {
+        const keyword = active.name.split('/')[0].split('+')[0];
+        state.matters.forEach(m => {
+          m.logs.forEach(l => {
+            if (l.text.includes(keyword)) logs.push({ time: l.time, matter: m.name, text: l.text });
+          });
+        });
+      }
+
+      return `
+        <div class="h-full flex min-h-0">
+          <!-- 左栏：协作人目录 -->
+          <div class="w-[240px] shrink-0 border-r border-line bg-sidebar flex flex-col">
+            <div class="h-[46px] px-4 border-b border-line flex items-center justify-between shrink-0">
+              <span class="text-[12.5px] font-semibold text-main">协作人</span>
+              <span class="mono text-[11px] text-muted">${people.length}</span>
+            </div>
+            <div class="flex-1 overflow-y-auto p-2 space-y-0.5">
+              ${people.map(p => {
+                const openCount = p.waiting.length + p.related.length;
+                const selected = active && p.name === active.name;
+                return `
+                  <button onclick="selectPerson('${escapeHtml(p.name)}')" class="w-full px-3 py-2 rounded-[5px] flex items-center justify-between text-[12.5px] transition-colors ${
+                    selected ? 'bg-[var(--bg-active)] text-main font-medium' : 'text-sub hover:text-main hover:bg-[var(--bg-hover)]'
+                  }">
+                    <span class="truncate">@${escapeHtml(p.name)}</span>
+                    <span class="mono text-[11px] ${p.waiting.length > 0 ? '' : 'text-muted'}" style="${p.waiting.length > 0 ? 'color:var(--amber);' : ''}">${openCount}</span>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
+
+          <!-- 右栏：协作人详情 -->
+          <div class="flex-1 min-w-0 overflow-y-auto px-6 py-5 space-y-6">
+            ${!active ? `<div class="text-muted text-[12.5px]">暂无协作人数据</div>` : `
+              <div class="flex items-center justify-between border-b border-line pb-3.5">
+                <div>
+                  <h1 class="text-[16px] font-semibold text-main">@${escapeHtml(active.name)}</h1>
+                  <div class="mono text-[11.5px] text-sub mt-0.5">等他反馈 ${active.waiting.length} · 关联推进 ${active.related.length} · 已结 ${active.done.length}</div>
+                </div>
+                <button onclick="copyPersonAgenda('${escapeHtml(active.name)}')" class="btn-outline px-2.5 py-1 rounded-[5px] text-[12px]">复制全部待沟通要点</button>
+              </div>
+
+              <!-- 1. 等他反馈 -->
+              <section>
+                <h2 class="text-[11px] font-semibold tracking-[0.06em] uppercase mb-2" style="color:var(--amber);">等他反馈 / 等待中</h2>
+                <div class="border border-line rounded-[6px] bg-surface divide-y divide-[var(--border)]">
+                  ${active.waiting.length === 0 ? `<div class="px-3.5 py-3 text-[12px] text-muted">无等待对方反馈的事项</div>` : active.waiting.map(t => `
+                    <div class="px-3.5 py-2.5 flex items-center justify-between gap-3 row-hover">
+                      <div class="flex items-center gap-2.5 min-w-0">
+                        <input type="checkbox" onchange="toggleTaskDone('${t.id}')" class="r-check" />
+                        <span class="text-[13px] text-main truncate">${escapeHtml(t.title)}</span>
+                        <span class="text-[11.5px] text-muted">${escapeHtml(getMatterName(t.matterId))}</span>
+                      </div>
+                      <div class="flex items-center gap-2 shrink-0">
+                        <span class="mono text-[11px]" style="color:${t.daysWaiting >= 4 ? 'var(--crimson)' : 'var(--amber)'};">已等 ${t.daysWaiting}d</span>
+                        <button onclick="openPingModal('${t.id}')" class="btn-outline px-2 py-0.5 rounded-[4px] text-[11.5px]">催办话术</button>
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
+              </section>
+
+              <!-- 2. 我需推进 / 关联事项 -->
+              <section>
+                <h2 class="text-[11px] font-semibold tracking-[0.06em] uppercase text-sub mb-2">我需推进 / 关联事项</h2>
+                <div class="border border-line rounded-[6px] bg-surface divide-y divide-[var(--border)]">
+                  ${active.related.length === 0 ? `<div class="px-3.5 py-3 text-[12px] text-muted">无其他关联推进项</div>` : active.related.map(t => `
+                    <div class="px-3.5 py-2.5 flex items-center justify-between gap-3 row-hover">
+                      <div class="flex items-center gap-2.5 min-w-0">
+                        <input type="checkbox" onchange="toggleTaskDone('${t.id}')" class="r-check" />
+                        <span class="text-[13px] text-main truncate">${escapeHtml(t.title)}</span>
+                      </div>
+                      ${t.dueTime ? `<span class="mono text-[11px]" style="color:var(--amber);">${escapeHtml(t.dueDay || '今日')} ${escapeHtml(t.dueTime)}</span>` : ''}
+                    </div>
+                  `).join('')}
+                </div>
+              </section>
+
+              <!-- 3. 历史对接记录 -->
+              <section>
+                <h2 class="text-[11px] font-semibold tracking-[0.06em] uppercase text-sub mb-2">历史对接记录</h2>
+                <div class="border border-line rounded-[6px] bg-surface divide-y divide-[var(--border)]">
+                  ${logs.length === 0 ? `<div class="px-3.5 py-3 text-[12px] text-muted">暂无历史记录</div>` : logs.map(l => `
+                    <div class="px-3.5 py-2.5 flex items-baseline gap-3">
+                      <span class="mono text-[11px] text-muted shrink-0 w-[86px]">${escapeHtml(l.time)}</span>
+                      <span class="text-[12.5px] text-sub">${escapeHtml(l.text)}</span>
+                    </div>
+                  `).join('')}
+                </div>
+              </section>
+            `}
+          </div>
+        </div>
+      `;
+    }
+
+    // ==================== 10. 手机副驾渲染 ====================
+    function renderMobileShell() {
+      if (state.appMode !== 'mobile') return;
+
+      const openCount = state.tasks.filter(t => t.status !== 'done').length;
+      document.getElementById('mobile-header-stat').textContent = `${openCount} 待处理`;
+
+      const tabS = document.getElementById('mob-tab-stream');
+      const tabT = document.getElementById('mob-tab-today');
+      tabS.style.color = state.mobileTab === 'stream' ? 'var(--text-primary)' : 'var(--text-muted)';
+      tabT.style.color = state.mobileTab === 'today' ? 'var(--text-primary)' : 'var(--text-muted)';
+
+      const container = document.getElementById('mobile-content');
+      if (state.mobileTab === 'stream') {
+        container.innerHTML = `
+          <div id="mob-stream-list" class="flex-1 overflow-y-auto p-3.5 space-y-3">
+            ${state.streamMessages.map(m => {
+              if (m.role === 'user') {
+                return `
+                  <div class="flex flex-col items-end">
+                    <div class="max-w-[85%] px-3 py-2 rounded-[8px] bg-[var(--bg-active)] text-main text-[12.5px] leading-relaxed">${escapeHtml(m.text)}</div>
+                    <span class="mono text-[10px] text-muted mt-1">${m.time}</span>
+                  </div>
+                `;
+              }
+              return `
+                <div class="flex flex-col items-start">
+                  <div class="max-w-[90%] px-3 py-2 rounded-[8px] bg-surface border border-line text-[12px] space-y-1.5">
+                    <div class="text-sub leading-relaxed">${escapeHtml(m.text)}</div>
+                    ${m.summary ? `
+                      <div class="pt-1.5 border-t border-line flex items-center justify-between gap-2">
+                        <span class="mono text-[10.5px]" style="color:var(--sage);">${escapeHtml(m.summary)}</span>
+                        <button onclick="undoLastAction()" class="text-[11px] text-sub hover:text-main underline">撤销</button>
+                      </div>
+                    ` : ''}
+                  </div>
+                  <span class="mono text-[10px] text-muted mt-1">Relay · ${m.time}</span>
+                </div>
+              `;
+            }).join('')}
+          </div>
+          <div class="p-2.5 border-t border-line bg-sidebar space-y-2 shrink-0">
+            <button onclick="simulateMobileVoice()" class="w-full py-1.5 rounded-[5px] btn-outline text-[11.5px] flex items-center justify-center gap-1.5">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="6" y="2" width="4" height="7" rx="2"/><path d="M3.5 7.5a4.5 4.5 0 0 0 9 0"/><line x1="8" y1="12" x2="8" y2="14.5"/></svg>
+              <span>模拟语音输入（自动解析入库）</span>
+            </button>
+            <form onsubmit="handleMobileStreamSubmit(event)" class="flex items-center gap-1.5">
+              <input id="mob-stream-input" type="text" placeholder="发消息更新状态或记新事..." class="flex-1 h-[34px] px-2.5 rounded-[5px] bg-app border border-line text-[12.5px] text-main placeholder:text-muted focus:outline-none select-text" />
+              <button type="submit" class="h-[34px] px-3 rounded-[5px] text-[12px] font-medium bg-[var(--text-primary)] text-[var(--bg-app)]">发送</button>
+            </form>
+          </div>
+        `;
+        const listEl = document.getElementById('mob-stream-list');
+        if (listEl) listEl.scrollTop = listEl.scrollHeight;
+      } else {
+        const scheduled = state.tasks.filter(t => t.status === 'scheduled');
+        const pingList = state.tasks.filter(t => t.status === 'waiting' && t.daysWaiting >= 2).sort((a, b) => b.daysWaiting - a.daysWaiting);
+
+        container.innerHTML = `
+          <div class="flex-1 overflow-y-auto divide-y divide-[var(--border)]">
+            <div class="p-3.5 space-y-2">
+              <div class="text-[10.5px] font-semibold tracking-wider uppercase text-sub">时间锚点 · ${scheduled.length}</div>
+              ${scheduled.length === 0 ? `<div class="text-[12px] text-muted">今日无固定时间日程</div>` : scheduled.map(t => `
+                <div class="py-1.5 flex items-center gap-2.5">
+                  <input type="checkbox" onchange="toggleTaskDone('${t.id}')" class="r-check" />
+                  <span class="mono text-[11px] shrink-0" style="color:var(--amber);">${escapeHtml(t.dueTime)}</span>
+                  <span class="text-[12.5px] text-main truncate">${escapeHtml(t.title)}</span>
+                </div>
+              `).join('')}
+            </div>
+
+            <div class="p-3.5 space-y-2.5">
+              <div class="text-[10.5px] font-semibold tracking-wider uppercase" style="color:var(--amber);">今日该催 · ${pingList.length}</div>
+              ${pingList.length === 0 ? `<div class="text-[12px] text-muted">今日无超期等待项</div>` : pingList.map(t => `
+                <div class="p-2.5 rounded-[6px] bg-surface border border-line space-y-2">
+                  <div class="flex items-start justify-between gap-2">
+                    <div class="flex items-center gap-2 min-w-0">
+                      <input type="checkbox" onchange="toggleTaskDone('${t.id}')" class="r-check" />
+                      <span class="text-[12.5px] text-main font-medium truncate">${escapeHtml(t.title)}</span>
+                    </div>
+                    <span class="mono text-[10.5px] shrink-0" style="color:${t.daysWaiting >= 4 ? 'var(--crimson)' : 'var(--amber)'};">${t.daysWaiting}d</span>
+                  </div>
+                  <div class="flex items-center justify-between text-[11px]">
+                    <span class="text-sub">@${escapeHtml(t.waitingOn)}</span>
+                    <button onclick="quickCopyPing('${t.id}')" class="btn-outline px-2 py-0.5 rounded-[4px] text-[11px]">一键复制催办话术</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    // ==================== 11. 交互操作 ====================
+    function setView(view) {
+      state.appMode = 'desktop';
+      state.activeView = view;
+      renderAll();
+    }
+
+    function setAppMode(mode) {
+      state.appMode = mode;
+      renderAll();
+    }
+
+    function setMobileTab(tab) {
+      state.mobileTab = tab;
+      renderMobileShell();
+    }
+
+    function setWaitingFilter(filter) {
+      state.waitingFilter = filter;
+      renderDesktopWorkspace();
+    }
+
+    function selectMatter(id) {
+      state.selectedMatterId = id;
+      renderDesktopWorkspace();
+    }
+
+    function selectPerson(name) {
+      state.selectedPerson = name;
+      renderDesktopWorkspace();
+    }
+
+    function toggleTheme() {
+      state.theme = state.theme === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', state.theme);
+      renderSidebar();
+    }
+
+    function toggleTaskDone(id) {
+      saveSnapshot();
+      const t = state.tasks.find(x => x.id === id);
+      if (!t) return;
+      t.status = t.status === 'done' ? 'todo' : 'done';
+      if (t.status === 'done') t.focus = false;
+      renderAll();
+    }
+
+    function toggleFocus(id) {
+      const t = state.tasks.find(x => x.id === id);
+      if (!t) return;
+      t.focus = !t.focus;
+      renderAll();
+      showMiniToast(t.focus ? '已加入今日焦点' : '已移出今日焦点');
+    }
+
+    function advanceWaitingTask(id) {
+      saveSnapshot();
+      const t = state.tasks.find(x => x.id === id);
+      if (!t) return;
+      t.status = 'todo';
+      t.focus = true;
+      t.daysWaiting = 0;
+      appendMatterLog(t.matterId, `12/21 ${nowTimeStr()}`, `收到「${t.waitingOn}」推进反馈，已转入今日待办。`);
+      renderAll();
+      showUndoToast(`已将「${t.title}」转为今日待办`);
+    }
+
+    function cycleTaskStatus(id) {
+      saveSnapshot();
+      const t = state.tasks.find(x => x.id === id);
+      if (!t) return;
+      if (t.status === 'todo' || t.status === 'scheduled') {
+        t.status = 'waiting';
+        t.waitingOn = t.assignee || '相关方';
+        t.waitingType = '外部协作';
+        t.daysWaiting = Math.max(1, t.daysWaiting);
+      } else if (t.status === 'waiting') {
+        t.status = 'done';
+        t.focus = false;
+      } else {
+        t.status = 'todo';
+      }
+      renderAll();
+    }
+
+    function addSubtask(e, matterId) {
+      e.preventDefault();
+      const input = document.getElementById('new-subtask-input');
+      const val = input.value.trim();
+      if (!val) return;
+      saveSnapshot();
+      state.tasks.push({
+        id: genId('t'),
+        matterId,
+        title: val,
+        status: 'todo',
+        focus: false,
+        waitingOn: null,
+        waitingType: null,
+        daysWaiting: 0,
+        dueTime: null,
+        dueDay: null,
+        assignee: extractPersonName(val)
+      });
+      appendMatterLog(matterId, `12/21 ${nowTimeStr()}`, `手动新增子任务：${val}`);
+      renderAll();
+    }
+
+    function handleMobileStreamSubmit(e) {
+      e.preventDefault();
+      const input = document.getElementById('mob-stream-input');
+      if (!input.value.trim()) return;
+      runOmniInput(input.value);
+    }
+
+    const VOICE_DEMOS = [
+      '刚挂完电话，许高伟约到明天上午10点电话了',
+      '郭老师说接待不用跟进了，另外PPT要加一页教授简历',
+      '打款立项搞定了，开发票等财务下周回复'
+    ];
+
+    function simulateMobileVoice() {
+      const text = VOICE_DEMOS[state.voiceDemoIndex % VOICE_DEMOS.length];
+      state.voiceDemoIndex++;
+      runOmniInput(text);
+    }
+
+    // ==================== 12. 催办话术 / 复制 / .ics 导出 ====================
+    function buildPingText(t) {
+      const name = t.waitingOn || '老师';
+      if (t.waitingType === '内部审批') {
+        return `您好，打扰一下，之前提交的「${t.title}」已提交 ${t.daysWaiting} 天，想跟进一下目前的审批进度，麻烦有空帮忙看一下，感谢！`;
+      }
+      return `${name}您好，之前同步的「${t.title}」想再跟您确认一下最新进展，方便的时候麻烦回复我一声，辛苦了！`;
+    }
+
+    function openPingModal(taskId) {
+      const t = state.tasks.find(x => x.id === taskId);
+      if (!t) return;
+      document.getElementById('ping-modal-title').textContent = `催办话术 · @${t.waitingOn || '相关方'}`;
+      document.getElementById('ping-modal-text').value = buildPingText(t);
+      document.getElementById('ping-modal').classList.remove('hidden');
+    }
+
+    function copyPingDraft() {
+      copyToClipboard(document.getElementById('ping-modal-text').value, '催办话术已复制');
+      closeModal('ping-modal');
+    }
+
+    function quickCopyPing(taskId) {
+      const t = state.tasks.find(x => x.id === taskId);
+      if (!t) return;
+      copyToClipboard(buildPingText(t), '催办话术已复制');
+    }
+
+    function copyPersonAgenda(personName) {
+      const people = getAllPeople();
+      const p = people.find(x => x.name === personName);
+      if (!p) return;
+      const lines = [`${personName}您好，汇总一下咱们目前需要同步的几件事：`];
+      let idx = 1;
+      [...p.waiting, ...p.related].forEach(t => {
+        lines.push(`${idx++}. ${t.title}`);
+      });
+      copyToClipboard(lines.join('\n'), `已复制 @${personName} 待沟通要点`);
+    }
+
+    function downloadICS(taskId) {
+      const t = state.tasks.find(x => x.id === taskId);
+      if (!t || !t.dueTime) return;
+      const [hh, mm] = t.dueTime.split(':');
+      const endH = String(Math.min(23, parseInt(hh, 10) + 1)).padStart(2, '0');
+      const dayNum = t.dueDay === '明天' ? '22' : '21';
+      const ics = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'PRODID:-//Relay//PersonalHub//CN',
+        'BEGIN:VEVENT',
+        `DTSTART:202612${dayNum}T${hh}${mm}00`,
+        `DTEND:202612${dayNum}T${endH}${mm}00`,
+        `SUMMARY:${t.title}`,
+        `DESCRIPTION:归属脉络：${getMatterName(t.matterId)}`,
+        'END:VEVENT',
+        'END:VCALENDAR'
+      ].join('\r\n');
+
+      const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `relay-12${dayNum}-${hh}${mm}.ics`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showMiniToast(`已导出日历 (${t.dueTime})`);
+    }
+
+    // ==================== 13. 沉淀与周报弹窗 ====================
+    function openReviewModal() {
+      document.getElementById('review-modal').classList.remove('hidden');
+      renderReviewModalBody();
+    }
+
+    function setReviewTab(tab) {
+      state.reviewTab = tab;
+      renderReviewModalBody();
+    }
+
+    function renderReviewModalBody() {
+      const tW = document.getElementById('rev-tab-weekly');
+      const tT = document.getElementById('rev-tab-templates');
+      tW.style.backgroundColor = state.reviewTab === 'weekly' ? 'var(--bg-active)' : 'transparent';
+      tW.style.color = state.reviewTab === 'weekly' ? 'var(--text-primary)' : 'var(--text-secondary)';
+      tT.style.backgroundColor = state.reviewTab === 'templates' ? 'var(--bg-active)' : 'transparent';
+      tT.style.color = state.reviewTab === 'templates' ? 'var(--text-primary)' : 'var(--text-secondary)';
+
+      const body = document.getElementById('review-modal-body');
+      if (state.reviewTab === 'weekly') {
+        const done = state.tasks.filter(t => t.status === 'done');
+        const waiting = state.tasks.filter(t => t.status === 'waiting');
+        const todo = state.tasks.filter(t => t.status === 'todo' || t.status === 'scheduled');
+
+        const md = [
+          `# 本周工作周报（2026.12.16 - 12.21）`,
+          ``,
+          `## 一、已完成事项（${done.length} 项）`,
+          ...done.map((t, i) => `${i + 1}. ${t.title}（${getMatterName(t.matterId)}）`),
+          ``,
+          `## 二、推进中与待办重点（${todo.length} 项）`,
+          ...todo.slice(0, 8).map((t, i) => `${i + 1}. ${t.title}（${getMatterName(t.matterId)}）`),
+          ``,
+          `## 三、外部协作与审批跟进中（${waiting.length} 项）`,
+          ...waiting.map((t, i) => `${i + 1}. ${t.title} — 等待 @${t.waitingOn}（已等 ${t.daysWaiting} 天）`)
+        ].join('\n');
+
+        body.innerHTML = `
+          <div class="space-y-3">
+            <textarea id="weekly-report-md" rows="16" class="w-full bg-app border border-line rounded-[6px] p-3.5 mono text-[12px] text-main leading-relaxed focus:outline-none resize-none select-text">${escapeHtml(md)}</textarea>
+            <div class="flex items-center justify-between">
+              <span class="text-[11.5px] text-muted">基于当前实时任务状态动态生成</span>
+              <button onclick="copyWeeklyReport()" class="px-3.5 py-1.5 rounded-[5px] text-[12px] font-medium bg-[var(--text-primary)] text-[var(--bg-app)] hover:opacity-90">复制周报</button>
+            </div>
+          </div>
+        `;
+      } else {
+        body.innerHTML = `
+          <div class="space-y-3">
+            ${state.templates.map(tpl => `
+              <div class="border border-line rounded-[6px] bg-app p-3.5 space-y-2.5">
+                <div class="flex items-center justify-between">
+                  <span class="text-[13px] font-semibold text-main">${escapeHtml(tpl.name)}</span>
+                  <button onclick="spawnMatterFromTemplate('${tpl.id}')" class="btn-outline px-2.5 py-1 rounded-[4px] text-[11.5px]">一键复用为新项目</button>
+                </div>
+                <ul class="space-y-1 text-[12px] text-sub pl-3 list-disc">
+                  ${tpl.items.map(it => `<li>${escapeHtml(it)}</li>`).join('')}
+                </ul>
+              </div>
+            `).join('')}
+          </div>
+        `;
+      }
+    }
+
+    function copyWeeklyReport() {
+      copyToClipboard(document.getElementById('weekly-report-md').value, '周报已复制到剪贴板');
+    }
+
+    function saveMatterAsTemplate(matterId) {
+      const m = state.matters.find(x => x.id === matterId);
+      if (!m) return;
+      const items = state.tasks.filter(t => t.matterId === matterId).map(t => t.title);
+      state.templates.unshift({
+        id: genId('tpl'),
+        name: `${m.name} · 复盘模板`,
+        items: items.length ? items : ['初始准备事项']
+      });
+      showMiniToast(`已存为模板：${m.name}`);
+    }
+
+    function spawnMatterFromTemplate(tplId) {
+      const tpl = state.templates.find(x => x.id === tplId);
+      if (!tpl) return;
+      saveSnapshot();
+      const newId = genId('m');
+      const newName = `${tpl.name.replace(' · 复盘模板', '')}（新）`;
+      state.matters.unshift({
+        id: newId,
+        name: newName,
+        logs: [{ time: `12/21 ${nowTimeStr()}`, text: `基于模板「${tpl.name}」一键创建。` }]
+      });
+      tpl.items.forEach(title => {
+        state.tasks.push({
+          id: genId('t'),
+          matterId: newId,
+          title,
+          status: 'todo',
+          focus: false,
+          waitingOn: null,
+          waitingType: null,
+          daysWaiting: 0,
+          dueTime: null,
+          dueDay: null,
+          assignee: null
+        });
+      });
+      state.selectedMatterId = newId;
+      state.activeView = 'matters';
+      state.appMode = 'desktop';
+      closeModal('review-modal');
+      renderAll();
+      showMiniToast(`已创建新项目：${newName}`);
+    }
+
+    // ==================== 14. 通用工具与快捷键 ====================
+    function copyToClipboard(text, toastMsg) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showMiniToast(toastMsg || '已复制');
+      } catch (e) {
+        showMiniToast('复制失败');
+      }
+      document.body.removeChild(ta);
+    }
+
+    function showUndoToast(text) {
+      const el = document.getElementById('undo-toast');
+      document.getElementById('undo-toast-text').textContent = text;
+      el.classList.remove('hidden');
+    }
+
+    function hideUndoToast() {
+      document.getElementById('undo-toast').classList.add('hidden');
+    }
+
+    let miniToastTimer = null;
+    function showMiniToast(msg) {
+      const el = document.getElementById('mini-toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(miniToastTimer);
+      miniToastTimer = setTimeout(() => el.classList.add('hidden'), 1800);
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.add('hidden');
+    }
+
+    function closeOnBackdrop(e, id) {
+      if (e.target.id === id) closeModal(id);
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (state.appMode === 'desktop') {
+          document.getElementById('omni-input')?.focus();
+        }
+      } else if (e.key === 'Escape') {
+        closeModal('ping-modal');
+        closeModal('review-modal');
+      }
+    });
+
+    window.addEventListener('DOMContentLoaded', () => {
+      renderAll();
+    });
+  </script>
+</body>
+</html>
