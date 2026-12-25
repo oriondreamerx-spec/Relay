@@ -22,6 +22,8 @@ mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
 swiftc -O \
   -framework Cocoa \
   -framework WebKit \
+  -framework AVFoundation \
+  -framework Speech \
   "$SCRIPT_DIR/RelayApp.swift" \
   -o "$APP_BUNDLE/Contents/MacOS/Dawn"
 

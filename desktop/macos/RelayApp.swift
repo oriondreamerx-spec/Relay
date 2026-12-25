@@ -1,5 +1,7 @@
 import Cocoa
 import WebKit
+import AVFoundation
+import Speech
 
 private enum RelayConfig {
     static let defaultURLString = "https://relay-two-alpha.vercel.app"
@@ -24,6 +26,15 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     private var statusMenu: NSMenu!
     private var isQuitting = false
     private var downloadDestinations: [ObjectIdentifier: URL] = [:]
+
+    // Native macOS Speech Recognition (zh-CN)
+    private let speechRecognizer = SFSpeechRecognizer(locale: Locale(identifier: "zh-CN"))
+    private let audioEngine = AVAudioEngine()
+    private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
+    private var recognitionTask: SFSpeechRecognitionTask?
+    private var speechSilenceTimer: Timer?
+    private var latestTranscript = ""
+    private var isSpeechRunning = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setupMainMenu()
@@ -75,6 +86,7 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
 
         let userContentController = WKUserContentController()
         userContentController.add(self, name: "relayTheme")
+        userContentController.add(self, name: "dawnSpeech")
 
         let themeBridgeScript = """
         (function() {
@@ -332,9 +344,21 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         NSApp.mainMenu = mainMenu
     }
 
-    // MARK: - Theme Sync
+    // MARK: - Theme Sync & Native Speech Bridge
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        if message.name == "dawnSpeech", let action = message.body as? String {
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self else { return }
+                if action == "start" {
+                    self.startNativeSpeech()
+                } else if action == "stop" {
+                    self.stopNativeSpeech(emitFinal: false)
+                }
+            }
+            return
+        }
+
         guard message.name == "relayTheme", let theme = message.body as? String else { return }
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
@@ -345,6 +369,171 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
                 self.window.backgroundColor = RelayConfig.darkBackground
                 self.window.appearance = NSAppearance(named: .darkAqua)
             }
+        }
+    }
+
+    private func sendSpeechEvent(_ payload: [String: String]) {
+        guard let data = try? JSONSerialization.data(withJSONObject: payload),
+              let json = String(data: data, encoding: .utf8) else { return }
+        DispatchQueue.main.async { [weak self] in
+            self?.webView?.evaluateJavaScript(
+                "window.__dawnNativeSpeech && window.__dawnNativeSpeech(\(json));",
+                completionHandler: nil
+            )
+        }
+    }
+
+    private func startNativeSpeech() {
+        stopNativeSpeech(emitFinal: false)
+
+        guard let recognizer = speechRecognizer, recognizer.isAvailable else {
+            sendSpeechEvent(["type": "error", "message": "系统中文语音识别暂不可用，请检查网络或系统听写设置"])
+            return
+        }
+
+        SFSpeechRecognizer.requestAuthorization { [weak self] authStatus in
+            guard let self = self else { return }
+            guard authStatus == .authorized else {
+                self.sendSpeechEvent([
+                    "type": "error",
+                    "message": "请在「系统设置 → 隐私与安全性 → 语音识别」中允许 Dawn"
+                ])
+                return
+            }
+
+            AVCaptureDevice.requestAccess(for: .audio) { granted in
+                DispatchQueue.main.async {
+                    guard granted else {
+                        self.sendSpeechEvent([
+                            "type": "error",
+                            "message": "请在「系统设置 → 隐私与安全性 → 麦克风」中允许 Dawn"
+                        ])
+                        return
+                    }
+                    self.beginAudioRecognition()
+                }
+            }
+        }
+    }
+
+    private func beginAudioRecognition() {
+        guard let recognizer = speechRecognizer, recognizer.isAvailable else {
+            sendSpeechEvent(["type": "error", "message": "系统中文语音识别暂不可用"])
+            return
+        }
+
+        latestTranscript = ""
+        isSpeechRunning = true
+
+        let request = SFSpeechAudioBufferRecognitionRequest()
+        request.shouldReportPartialResults = true
+        recognitionRequest = request
+
+        let inputNode = audioEngine.inputNode
+        let format = inputNode.outputFormat(forBus: 0)
+        inputNode.removeTap(onBus: 0)
+        inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+            self?.recognitionRequest?.append(buffer)
+        }
+
+        audioEngine.prepare()
+        do {
+            try audioEngine.start()
+        } catch {
+            stopNativeSpeech(emitFinal: false)
+            sendSpeechEvent(["type": "error", "message": "无法启动麦克风采集：\(error.localizedDescription)"])
+            return
+        }
+
+        recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
+            guard let self = self else { return }
+            DispatchQueue.main.async {
+                guard self.isSpeechRunning else { return }
+
+                if let result = result {
+                    let text = result.bestTranscription.formattedString.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !text.isEmpty {
+                        self.latestTranscript = text
+                        self.sendSpeechEvent(["type": "partial", "text": text])
+                        self.resetSpeechSilenceTimer()
+                    }
+                    if result.isFinal {
+                        self.stopNativeSpeech(emitFinal: true)
+                        return
+                    }
+                }
+
+                if let error = error {
+                    let transcript = self.latestTranscript
+                    self.stopNativeSpeech(emitFinal: false)
+                    if !transcript.isEmpty {
+                        self.sendSpeechEvent(["type": "final", "text": transcript])
+                    } else {
+                        let nsErr = error as NSError
+                        // Ignore user-cancelled or no-speech timeout cleanly
+                        if nsErr.code == 216 || nsErr.code == 1110 {
+                            self.sendSpeechEvent(["type": "end"])
+                        } else {
+                            self.sendSpeechEvent(["type": "error", "message": "语音识别中断，请重试"])
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func resetSpeechSilenceTimer() {
+        speechSilenceTimer?.invalidate()
+        speechSilenceTimer = Timer.scheduledTimer(withTimeInterval: 1.8, repeats: false) { [weak self] _ in
+            guard let self = self, self.isSpeechRunning else { return }
+            self.stopNativeSpeech(emitFinal: true)
+        }
+    }
+
+    private func stopNativeSpeech(emitFinal: Bool) {
+        speechSilenceTimer?.invalidate()
+        speechSilenceTimer = nil
+
+        let captured = latestTranscript
+        let wasRunning = isSpeechRunning
+        isSpeechRunning = false
+
+        if audioEngine.isRunning {
+            audioEngine.stop()
+        }
+        audioEngine.inputNode.removeTap(onBus: 0)
+
+        recognitionRequest?.endAudio()
+        recognitionRequest = nil
+
+        recognitionTask?.cancel()
+        recognitionTask = nil
+
+        latestTranscript = ""
+
+        if emitFinal && wasRunning {
+            if !captured.isEmpty {
+                sendSpeechEvent(["type": "final", "text": captured])
+            } else {
+                sendSpeechEvent(["type": "end"])
+            }
+        }
+    }
+
+    // MARK: - Media Capture Permissions (WebKit Microphone)
+
+    @available(macOS 12.0, *)
+    func webView(
+        _ webView: WKWebView,
+        requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+        initiatedByFrame frame: WKFrameInfo,
+        type: WKMediaCaptureType,
+        decisionHandler: @escaping (WKPermissionDecision) -> Void
+    ) {
+        if origin.host == RelayConfig.startURL.host || origin.host == "localhost" || origin.host == "127.0.0.1" {
+            decisionHandler(.grant)
+        } else {
+            decisionHandler(.prompt)
         }
     }
 
