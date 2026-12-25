@@ -36,6 +36,7 @@ export interface Task {
   first_seen_date: string;
   completed_at: string | null;
   cancel_reason: string | null;
+  note: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -88,6 +89,7 @@ export interface DispatcherOperation {
   follow_up_date?: string | null;
   first_seen_date?: string | null;
   cancel_reason?: string | null;
+  note?: string | null;
   log_content?: string | null;
 }
 

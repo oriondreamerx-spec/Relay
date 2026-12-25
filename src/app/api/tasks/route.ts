@@ -8,6 +8,7 @@ export async function POST(request: Request) {
       matter_id?: string | null;
       person_id?: string | null;
       is_today_focus?: boolean;
+      note?: string | null;
     };
 
     const title = (body.title || "").trim();
@@ -24,6 +25,7 @@ export async function POST(request: Request) {
         person_id: body.person_id || null,
         status: "todo",
         is_today_focus: Boolean(body.is_today_focus),
+        note: typeof body.note === "string" && body.note.trim() ? body.note.trim() : null,
       })
       .select("*")
       .single();

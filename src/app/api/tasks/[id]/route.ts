@@ -15,6 +15,7 @@ interface TaskPatchBody {
   cancel_reason?: string | null;
   matter_id?: string | null;
   person_id?: string | null;
+  note?: string | null;
 }
 
 export async function PATCH(
@@ -88,6 +89,12 @@ export async function PATCH(
     }
     if (body.matter_id !== undefined) patch.matter_id = body.matter_id;
     if (body.person_id !== undefined) patch.person_id = body.person_id;
+    if (body.note !== undefined) {
+      patch.note =
+        typeof body.note === "string" && body.note.trim()
+          ? body.note.trim()
+          : null;
+    }
 
     if (body.status) {
       patch.status = body.status;

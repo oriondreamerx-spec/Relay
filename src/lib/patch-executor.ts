@@ -218,6 +218,7 @@ export async function executePatchWithSnapshot(params: {
       follow_up_date: op.follow_up_date || null,
       completed_at: status === "done" ? nowIso : null,
       cancel_reason: status === "archived" ? op.cancel_reason || null : null,
+      note: op.note?.trim() || null,
     };
 
     if (op.first_seen_date && /^\d{4}-\d{2}-\d{2}$/.test(op.first_seen_date)) {
@@ -269,6 +270,15 @@ export async function executePatchWithSnapshot(params: {
     }
     if (op.follow_up_date !== undefined && op.follow_up_date !== null) {
       patch.follow_up_date = op.follow_up_date;
+    }
+    if (typeof op.note === "string" && op.note.trim()) {
+      const incomingNote = op.note.trim();
+      const existingNote = before.note?.trim() || "";
+      if (!existingNote) {
+        patch.note = incomingNote;
+      } else if (!existingNote.includes(incomingNote)) {
+        patch.note = `${existingNote}\n${incomingNote}`;
+      }
     }
 
     if (op.status) {

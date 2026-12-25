@@ -39,6 +39,7 @@ export function buildDispatcherSystemPrompt(params: {
    - 涉及的项目/事项名称填入 \`matter_name\`，涉及的协作人填入 \`person_name\`（不要留空）。
    - 只要用户输入包含有价值的进展说明、对方表态、决策结论或会议信息，必须额外附带一条 \`append_log\` 操作，将该事实精炼记录到对应事项（\`matter_name\`）和/或协作人（\`person_name\`）下。
    - 如果用户输入纯属备忘/信息同步、不包含任何待办动作，则只输出 \`append_log\`，不要强行编造任务。
+   - **任务备注（\`note\`）自动沉淀**：当用户输入包含与某条任务相关的网址（\`https://...\`）、地址、电话、参考链接、文档名或具体补充说明时，将其写入该任务的 \`note\` 字段（完整保留原始 URL，严禁截断或改写链接）。若只是普通任务标题则 \`note\` 填 \`null\`。
 
 7. **摘要简洁克制**：
    - \`summary\` 字段必须与实际输出的 \`operations\` 严格一致，用极简中文总结本次变更（不超过 35 字，禁止使用 Emoji），如：\`已归档「接待跟进」，新增 1 项待办并记录脉络\`。`;
@@ -97,6 +98,7 @@ export const DISPATCHER_RESPONSE_SCHEMA: Schema = {
           "follow_up_date",
           "first_seen_date",
           "cancel_reason",
+          "note",
           "log_content",
         ],
         properties: {
@@ -128,6 +130,11 @@ export const DISPATCHER_RESPONSE_SCHEMA: Schema = {
           follow_up_date: { type: Type.STRING, nullable: true },
           first_seen_date: { type: Type.STRING, nullable: true },
           cancel_reason: { type: Type.STRING, nullable: true },
+          note: {
+            type: Type.STRING,
+            nullable: true,
+            description: "任务关联的网址、地址、参考文档或补充备注，完整保留 URL",
+          },
           log_content: {
             type: Type.STRING,
             nullable: true,
