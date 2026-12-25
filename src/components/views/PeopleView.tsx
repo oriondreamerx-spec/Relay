@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, X, MessageSquare, CheckCircle2, Clock } from "lucide-react";
 import type { ContextLog, Matter, Person, Task } from "@/types/relay";
-import { calcDaysSince, formatLogTimestamp } from "@/lib/date";
+import { calcDaysSince, formatShortDateTime } from "@/lib/date";
+import { burstSparkles, getInitial, pickMorandi } from "@/lib/morandi";
 
 interface PeopleViewProps {
   people: Person[];
@@ -12,8 +12,7 @@ interface PeopleViewProps {
   contextLogs: ContextLog[];
   timezone: string;
   onToggleDone: (task: Task) => void;
-  onOpenPing: (task: Task) => void;
-  onReceiveProgress: (task: Task) => void;
+  onOpenPing: (task: Task, personName: string) => void;
   onRefresh: () => Promise<void>;
   onNotify: (msg: string) => void;
 }
@@ -21,59 +20,53 @@ interface PeopleViewProps {
 export function PeopleView({
   people,
   tasks,
-  matters,
   contextLogs,
   timezone,
   onToggleDone,
   onOpenPing,
-  onReceiveProgress,
   onRefresh,
   onNotify,
 }: PeopleViewProps) {
-  const [selectedId, setSelectedId] = useState<string>(people[0]?.id || "");
-  const [newAlias, setNewAlias] = useState("");
-  const [creatingPerson, setCreatingPerson] = useState(false);
-  const [newPersonName, setNewPersonName] = useState("");
+  const [addOpen, setAddOpen] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newRole, setNewRole] = useState("");
+  const [newAliases, setNewAliases] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const matterMap = new Map(matters.map((m) => [m.id, m.title]));
-  const activePerson =
-    people.find((p) => p.id === selectedId) || people[0] || null;
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editAliases, setEditAliases] = useState("");
+  const [editRole, setEditRole] = useState("");
 
-  const personTasks = activePerson
-    ? tasks.filter((t) => t.person_id === activePerson.id)
-    : [];
-  const waitingOnThem = personTasks
-    .filter((t) => t.status === "waiting")
-    .sort(
-      (a, b) =>
-        calcDaysSince(b.waiting_since || b.first_seen_date) -
-        calcDaysSince(a.waiting_since || a.first_seen_date)
-    );
-  const myTodos = personTasks.filter((t) => t.status === "todo");
-  const historyLogs = activePerson
-    ? contextLogs.filter((l) => l.person_id === activePerson.id)
-    : [];
-
-  async function handleCreatePerson() {
-    if (!newPersonName.trim() || saving) return;
+  async function handleAddPerson(e: React.FormEvent) {
+    e.preventDefault();
+    const name = newName.trim();
+    if (!name || saving) return;
     setSaving(true);
     try {
+      const aliases = newAliases
+        .split(/[,，、\s]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
       const res = await fetch("/api/people", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: newPersonName.trim() }),
+        body: JSON.stringify({
+          name,
+          role_note: newRole.trim() || null,
+          aliases,
+        }),
       });
-      const data = (await res.json()) as { person?: Person; error?: string };
+      const data = (await res.json()) as { error?: string };
       if (!res.ok) {
-        onNotify(data.error || "新增协作人失败");
-      } else {
-        setNewPersonName("");
-        setCreatingPerson(false);
-        await onRefresh();
-        if (data.person) setSelectedId(data.person.id);
-        onNotify(`已添加协作人「${data.person?.name}」`);
+        onNotify(data.error || "添加协作人失败");
+        return;
       }
+      setNewName("");
+      setNewRole("");
+      setNewAliases("");
+      setAddOpen(false);
+      await onRefresh();
+      onNotify(`已添加协作人「${name}」`);
     } catch {
       onNotify("网络异常");
     } finally {
@@ -81,20 +74,29 @@ export function PeopleView({
     }
   }
 
-  async function updateAliases(nextAliases: string[]) {
-    if (!activePerson || saving) return;
+  async function handleSaveEdit(personId: string) {
     setSaving(true);
     try {
+      const aliases = editAliases
+        .split(/[,，、\s]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
       const res = await fetch("/api/people", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: activePerson.id, aliases: nextAliases }),
+        body: JSON.stringify({
+          id: personId,
+          aliases,
+          role_note: editRole.trim() || null,
+        }),
       });
       if (!res.ok) {
-        onNotify("更新别名失败");
-      } else {
-        await onRefresh();
+        onNotify("更新协作人失败");
+        return;
       }
+      setEditingId(null);
+      await onRefresh();
+      onNotify("协作人信息已更新");
     } catch {
       onNotify("网络异常");
     } finally {
@@ -102,364 +104,245 @@ export function PeopleView({
     }
   }
 
-  async function handleAddAlias() {
-    if (!activePerson || !newAlias.trim()) return;
-    const clean = newAlias.trim();
-    const current = activePerson.aliases || [];
-    if (current.includes(clean)) {
-      setNewAlias("");
-      return;
-    }
-    setNewAlias("");
-    await updateAliases([...current, clean]);
-  }
-
   return (
-    <div className="h-full flex min-h-0">
-      {/* Left: People list */}
-      <div
-        className="w-[220px] shrink-0 border-r flex flex-col"
-        style={{
-          borderColor: "var(--border-subtle)",
-          backgroundColor: "var(--bg-sidebar)",
-        }}
-      >
-        <div
-          className="h-[46px] px-3.5 border-b flex items-center justify-between shrink-0"
-          style={{ borderColor: "var(--border-subtle)" }}
-        >
-          <span className="text-[12.5px] font-semibold">协作人</span>
-          <button
-            onClick={() => setCreatingPerson((v) => !v)}
-            className="btn-outline px-2 py-0.5 rounded-[4px] text-[11px] flex items-center gap-1 cursor-pointer"
-          >
-            <Plus size={11} strokeWidth={1.5} />
-            <span>新增</span>
-          </button>
+    <div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-7">
+        <div>
+          <h1 className="font-serif-journal text-[26px] font-semibold text-[#1F1D1A]">
+            协作人
+          </h1>
+          <p className="text-[14px] text-[#68625B] mt-1">
+            找人沟通前扫一眼，把“他欠我的”和“我欠他的”一次性说清。
+          </p>
         </div>
+        <button
+          type="button"
+          onClick={() => setAddOpen((v) => !v)}
+          className="px-4 py-1.5 rounded-full text-[12.5px] font-medium bg-white border border-[rgba(31,29,26,0.08)] text-[#1F1D1A] hover:border-[#1F1D1A]/30 self-start cursor-pointer transition-colors"
+        >
+          + 添加协作人
+        </button>
+      </div>
 
-        {creatingPerson && (
-          <div
-            className="p-2.5 border-b space-y-2"
-            style={{
-              borderColor: "var(--border-subtle)",
-              backgroundColor: "var(--bg-surface)",
-            }}
-          >
+      {addOpen && (
+        <form
+          onSubmit={(e) => void handleAddPerson(e)}
+          className="pebble-card p-5 mb-6 grid grid-cols-1 sm:grid-cols-3 gap-3"
+        >
+          <input
+            type="text"
+            autoFocus
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            placeholder="姓名（如：郭老师）"
+            className="h-[38px] px-4 rounded-full bg-[#FAF8F4] border border-[rgba(31,29,26,0.08)] text-[13px] focus:outline-none focus:border-[#1F1D1A]"
+          />
+          <input
+            type="text"
+            value={newRole}
+            onChange={(e) => setNewRole(e.target.value)}
+            placeholder="角色备注（如：公开课嘉宾对接）"
+            className="h-[38px] px-4 rounded-full bg-[#FAF8F4] border border-[rgba(31,29,26,0.08)] text-[13px] focus:outline-none focus:border-[#1F1D1A]"
+          />
+          <div className="flex items-center gap-2">
             <input
               type="text"
-              value={newPersonName}
-              onChange={(e) => setNewPersonName(e.target.value)}
-              placeholder="输入姓名/部门..."
-              className="w-full h-[30px] px-2 rounded-[4px] border text-[12px] bg-transparent focus:outline-none"
-              style={{ borderColor: "var(--border-subtle)" }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") handleCreatePerson();
-              }}
+              value={newAliases}
+              onChange={(e) => setNewAliases(e.target.value)}
+              placeholder="别名（逗号分隔，如：老郭,郭主任）"
+              className="flex-1 h-[38px] px-4 rounded-full bg-[#FAF8F4] border border-[rgba(31,29,26,0.08)] text-[13px] focus:outline-none focus:border-[#1F1D1A]"
             />
-            <div className="flex justify-end gap-1.5">
-              <button
-                onClick={() => setCreatingPerson(false)}
-                className="btn-ghost px-2 py-0.5 rounded-[4px] text-[11px] cursor-pointer"
-              >
-                取消
-              </button>
-              <button
-                onClick={handleCreatePerson}
-                disabled={saving || !newPersonName.trim()}
-                className="px-2.5 py-0.5 rounded-[4px] text-[11px] font-medium cursor-pointer disabled:opacity-50"
-                style={{
-                  backgroundColor: "var(--accent)",
-                  color: "var(--accent-fg)",
-                }}
-              >
-                添加
-              </button>
-            </div>
-          </div>
-        )}
-
-        <div className="flex-1 overflow-y-auto p-2 space-y-0.5">
-          {people.length === 0 ? (
-            <div
-              className="p-3 text-[12px]"
-              style={{ color: "var(--text-muted)" }}
+            <button
+              type="submit"
+              disabled={saving || !newName.trim()}
+              className="h-[38px] px-4 rounded-full bg-[#1F1D1A] text-white text-[12.5px] font-medium shrink-0 disabled:opacity-45 cursor-pointer"
             >
-              暂无协作人，系统会在识别对话人名时自动建档
-            </div>
-          ) : (
-            people.map((p) => {
-              const waitCnt = tasks.filter(
-                (t) => t.person_id === p.id && t.status === "waiting"
-              ).length;
-              const isSelected = activePerson?.id === p.id;
-              return (
-                <button
-                  key={p.id}
-                  onClick={() => setSelectedId(p.id)}
-                  className="w-full px-2.5 py-2 rounded-[5px] flex items-center justify-between text-left text-[12.5px] transition-colors cursor-pointer"
-                  style={{
-                    backgroundColor: isSelected
-                      ? "var(--bg-active)"
-                      : "transparent",
-                    color: isSelected
-                      ? "var(--text-primary)"
-                      : "var(--text-secondary)",
-                    fontWeight: isSelected ? 500 : 400,
-                  }}
-                >
-                  <span className="truncate">{p.name}</span>
-                  {waitCnt > 0 && (
-                    <span
-                      className="mono text-[10.5px] px-1.5 py-0.5 rounded-[3px] shrink-0"
-                      style={{
-                        color: "var(--status-warn)",
-                        backgroundColor: "var(--status-warn-bg)",
-                      }}
-                    >
-                      {waitCnt}
-                    </span>
-                  )}
-                </button>
-              );
-            })
-          )}
+              保存
+            </button>
+          </div>
+        </form>
+      )}
+
+      {people.length === 0 ? (
+        <div className="pebble-card p-12 text-center text-[13.5px] text-[#9E978E]">
+          暂无协作人档案，按 ⌘K 提及对接人姓名时会自动建立
         </div>
-      </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {people.map((p) => {
+            const mc = pickMorandi(p.id);
+            const waiting = tasks.filter(
+              (t) => t.person_id === p.id && t.status === "waiting"
+            );
+            const todos = tasks.filter(
+              (t) => t.person_id === p.id && t.status === "todo"
+            );
+            const logs = contextLogs.filter((l) => l.person_id === p.id);
+            const isEditing = editingId === p.id;
 
-      {/* Right: Person details */}
-      <div className="flex-1 min-w-0 overflow-y-auto px-6 py-5 space-y-6">
-        {!activePerson ? (
-          <div
-            className="h-full flex items-center justify-center text-[12.5px]"
-            style={{ color: "var(--text-muted)" }}
-          >
-            选择协作人查看往来事项与别名配置
-          </div>
-        ) : (
-          <>
-            {/* Person Header & Aliases */}
-            <div
-              className="border-b pb-4 space-y-2.5"
-              style={{ borderColor: "var(--border-subtle)" }}
-            >
-              <div className="flex items-baseline justify-between">
-                <h1 className="text-[16px] font-semibold">{activePerson.name}</h1>
-                <span className="mono text-[11.5px]" style={{ color: "var(--text-muted)" }}>
-                  他欠我 {waitingOnThem.length} · 我欠他 {myTodos.length}
-                </span>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11.5px]" style={{ color: "var(--text-muted)" }}>
-                  别名（防重复建档）：
-                </span>
-                {(activePerson.aliases || []).map((alias) => (
-                  <span
-                    key={alias}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] border text-[11.5px]"
-                    style={{
-                      borderColor: "var(--border-subtle)",
-                      backgroundColor: "var(--bg-surface)",
-                    }}
-                  >
-                    <span>{alias}</span>
-                    <button
-                      onClick={() =>
-                        updateAliases(
-                          (activePerson.aliases || []).filter((a) => a !== alias)
-                        )
-                      }
-                      className="hover:opacity-100 opacity-60 cursor-pointer"
-                    >
-                      <X size={10} strokeWidth={1.5} />
-                    </button>
-                  </span>
-                ))}
-                <div className="inline-flex items-center gap-1">
-                  <input
-                    type="text"
-                    value={newAlias}
-                    onChange={(e) => setNewAlias(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") handleAddAlias();
-                    }}
-                    placeholder="+ 添加别名"
-                    className="w-[96px] h-[24px] px-2 rounded-[4px] border text-[11.5px] bg-transparent focus:outline-none"
-                    style={{ borderColor: "var(--border-subtle)" }}
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* 1. Waiting on them */}
-            <section>
-              <h2
-                className="text-[11px] font-semibold tracking-[0.06em] uppercase mb-2"
-                style={{ color: "var(--status-warn)" }}
-              >
-                他欠我的 · Waiting on Them ({waitingOnThem.length})
-              </h2>
+            return (
               <div
-                className="border rounded-[6px] divide-y"
-                style={{
-                  borderColor: "var(--border-subtle)",
-                  backgroundColor: "var(--bg-surface)",
-                }}
+                key={p.id}
+                className="pebble-card p-6 flex flex-col justify-between gap-4"
               >
-                {waitingOnThem.length === 0 ? (
-                  <div
-                    className="px-4 py-3 text-[12px]"
-                    style={{ color: "var(--text-muted)" }}
-                  >
-                    当前没有卡在对方手里的事项
-                  </div>
-                ) : (
-                  waitingOnThem.map((t) => {
-                    const days = calcDaysSince(t.waiting_since || t.first_seen_date);
-                    const matterName = t.matter_id ? matterMap.get(t.matter_id) : null;
-                    return (
+                <div>
+                  <div className="flex items-center justify-between gap-2 pb-4 border-b border-[rgba(31,29,26,0.06)]">
+                    <div className="flex items-center gap-3 min-w-0">
                       <div
-                        key={t.id}
-                        className="px-3.5 py-2.5 flex items-center justify-between gap-3 row-hover"
-                        style={{ borderColor: "var(--border-subtle)" }}
+                        className="w-10 h-10 rounded-full flex items-center justify-center text-[14px] font-semibold shrink-0"
+                        style={{ background: mc.bg, color: mc.color }}
                       >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <span
-                            className="mono text-[11px] px-1.5 py-0.5 rounded-[3px] shrink-0"
-                            style={{
-                              color:
-                                days >= 4
-                                  ? "var(--status-danger)"
-                                  : "var(--status-warn)",
-                              backgroundColor:
-                                days >= 4
-                                  ? "var(--status-danger-bg)"
-                                  : "var(--status-warn-bg)",
-                            }}
-                          >
-                            已等 {days} 天
-                          </span>
-                          <span className="text-[13px] truncate">{t.title}</span>
-                          {matterName && (
-                            <span
-                              className="text-[11.5px] truncate hidden sm:inline"
-                              style={{ color: "var(--text-muted)" }}
-                            >
-                              {matterName}
-                            </span>
-                          )}
+                        {getInitial(p.name)}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[15px] font-semibold text-[#1F1D1A] truncate">
+                          {p.name}
                         </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            onClick={() => onOpenPing(t)}
-                            className="btn-outline px-2 py-1 rounded-[4px] text-[11.5px] flex items-center gap-1 cursor-pointer"
-                          >
-                            <MessageSquare size={11} strokeWidth={1.5} />
-                            <span>催办话术</span>
-                          </button>
-                          <button
-                            onClick={() => onReceiveProgress(t)}
-                            className="btn-outline px-2 py-1 rounded-[4px] text-[11.5px] flex items-center gap-1 cursor-pointer"
-                          >
-                            <CheckCircle2 size={11} strokeWidth={1.5} />
-                            <span>收到推进</span>
-                          </button>
+                        <div className="text-[12px] text-[#9E978E] truncate">
+                          {p.role_note || "外部协作"}
                         </div>
                       </div>
-                    );
-                  })
-                )}
-              </div>
-            </section>
-
-            {/* 2. My todos for them */}
-            <section>
-              <h2
-                className="text-[11px] font-semibold tracking-[0.06em] uppercase mb-2"
-                style={{ color: "var(--text-secondary)" }}
-              >
-                我欠他的 · My Todos ({myTodos.length})
-              </h2>
-              <div
-                className="border rounded-[6px] divide-y"
-                style={{
-                  borderColor: "var(--border-subtle)",
-                  backgroundColor: "var(--bg-surface)",
-                }}
-              >
-                {myTodos.length === 0 ? (
-                  <div
-                    className="px-4 py-3 text-[12px]"
-                    style={{ color: "var(--text-muted)" }}
-                  >
-                    暂无待我交付给对方的事项
-                  </div>
-                ) : (
-                  myTodos.map((t) => (
-                    <div
-                      key={t.id}
-                      className="px-3.5 py-2.5 flex items-center gap-3 row-hover"
-                      style={{ borderColor: "var(--border-subtle)" }}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isEditing) {
+                          setEditingId(null);
+                        } else {
+                          setEditingId(p.id);
+                          setEditRole(p.role_note || "");
+                          setEditAliases((p.aliases ?? []).join("，"));
+                        }
+                      }}
+                      className="text-[11.5px] text-[#9E978E] hover:text-[#1F1D1A] px-2 py-0.5 rounded-full hover:bg-[#FAF8F4] cursor-pointer"
                     >
+                      {isEditing ? "取消" : "编辑"}
+                    </button>
+                  </div>
+
+                  {isEditing ? (
+                    <div className="mt-3 space-y-2">
                       <input
-                        type="checkbox"
-                        checked={t.status === "done"}
-                        onChange={() => onToggleDone(t)}
-                        className="r-check"
+                        type="text"
+                        value={editRole}
+                        onChange={(e) => setEditRole(e.target.value)}
+                        placeholder="角色备注"
+                        className="w-full h-[34px] px-3 rounded-full bg-[#FAF8F4] border border-[rgba(31,29,26,0.08)] text-[12px] focus:outline-none"
                       />
-                      <span className="text-[13px] truncate">{t.title}</span>
-                    </div>
-                  ))
-                )}
-              </div>
-            </section>
-
-            {/* 3. History logs */}
-            <section>
-              <h2
-                className="text-[11px] font-semibold tracking-[0.06em] uppercase mb-2"
-                style={{ color: "var(--text-secondary)" }}
-              >
-                历史对接记录 · History ({historyLogs.length})
-              </h2>
-              <div
-                className="border rounded-[6px] divide-y"
-                style={{
-                  borderColor: "var(--border-subtle)",
-                  backgroundColor: "var(--bg-surface)",
-                }}
-              >
-                {historyLogs.length === 0 ? (
-                  <div
-                    className="px-4 py-3 text-[12px]"
-                    style={{ color: "var(--text-muted)" }}
-                  >
-                    暂无历史对接记录
-                  </div>
-                ) : (
-                  historyLogs.map((l) => (
-                    <div
-                      key={l.id}
-                      className="px-3.5 py-2.5 flex items-start gap-3"
-                      style={{ borderColor: "var(--border-subtle)" }}
-                    >
-                      <span
-                        className="mono text-[11px] shrink-0 pt-0.5 flex items-center gap-1"
-                        style={{ color: "var(--text-muted)" }}
+                      <input
+                        type="text"
+                        value={editAliases}
+                        onChange={(e) => setEditAliases(e.target.value)}
+                        placeholder="别名（逗号分隔）"
+                        className="w-full h-[34px] px-3 rounded-full bg-[#FAF8F4] border border-[rgba(31,29,26,0.08)] text-[12px] focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => void handleSaveEdit(p.id)}
+                        className="px-3.5 py-1 rounded-full bg-[#1F1D1A] text-white text-[12px] font-medium cursor-pointer"
                       >
-                        <Clock size={11} strokeWidth={1.5} />
-                        {formatLogTimestamp(l.created_at, timezone)}
-                      </span>
-                      <p className="text-[12.5px]">{l.content}</p>
+                        保存修改
+                      </button>
                     </div>
-                  ))
+                  ) : (
+                    p.aliases &&
+                    p.aliases.length > 0 && (
+                      <div className="flex items-center gap-1.5 flex-wrap mt-3">
+                        {p.aliases.map((a) => (
+                          <span
+                            key={a}
+                            className="text-[11px] px-2 py-0.5 rounded-full bg-[#FAF8F4] text-[#68625B] border border-[rgba(31,29,26,0.05)]"
+                          >
+                            别名: {a}
+                          </span>
+                        ))}
+                      </div>
+                    )
+                  )}
+
+                  <div className="mt-4 space-y-3">
+                    <div>
+                      <div className="text-[12px] font-semibold text-[#D9824C] mb-1.5">
+                        他欠我的 ({waiting.length})
+                      </div>
+                      {waiting.length === 0 ? (
+                        <div className="text-[12.5px] text-[#9E978E]">暂无</div>
+                      ) : (
+                        waiting.map((t) => {
+                          const days = calcDaysSince(
+                            t.waiting_since || t.first_seen_date
+                          );
+                          return (
+                            <div
+                              key={t.id}
+                              className="flex items-center justify-between gap-2 py-1 text-[13px]"
+                            >
+                              <span className="text-[#1F1D1A] truncate">
+                                {t.title}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => onOpenPing(t, p.name)}
+                                className="shrink-0 tabular text-[11px] px-2 py-0.5 rounded-full bg-[#FDF2EA] text-[#D9824C] font-medium cursor-pointer hover:opacity-85"
+                              >
+                                催({days}d)
+                              </button>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+
+                    <div>
+                      <div className="text-[12px] font-semibold text-[#5B7FA6] mb-1.5">
+                        我欠他的 ({todos.length})
+                      </div>
+                      {todos.length === 0 ? (
+                        <div className="text-[12.5px] text-[#9E978E]">暂无</div>
+                      ) : (
+                        todos.map((t) => (
+                          <div
+                            key={t.id}
+                            className="flex items-center gap-2 py-1 text-[13px]"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={false}
+                              onChange={(e) => {
+                                const rect =
+                                  e.currentTarget.getBoundingClientRect();
+                                burstSparkles(
+                                  rect.left + rect.width / 2,
+                                  rect.top + rect.height / 2
+                                );
+                                onToggleDone(t);
+                              }}
+                              className="tactile-check"
+                            />
+                            <span className="text-[#1F1D1A] truncate">
+                              {t.title}
+                            </span>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {logs.length > 0 && (
+                  <div className="pt-3 border-t border-[rgba(31,29,26,0.05)] text-[12px] text-[#68625B] line-clamp-2">
+                    <span className="tabular text-[#9E978E] mr-1.5">
+                      {formatShortDateTime(logs[0].created_at, timezone)}
+                    </span>
+                    {logs[0].content}
+                  </div>
                 )}
               </div>
-            </section>
-          </>
-        )}
-      </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

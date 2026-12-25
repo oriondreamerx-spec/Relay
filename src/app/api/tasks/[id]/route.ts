@@ -38,12 +38,13 @@ export async function PATCH(
 
     const nowIso = new Date().toISOString();
 
-    // Special flow: "收到推进" (waiting -> todo + append context log)
+    // Special flow: "收到推进" (waiting -> todo + pin today + append context log)
     if (body.action === "receive_progress") {
       const { data: updated, error: updErr } = await supabase
         .from("tasks")
         .update({
           status: "todo",
+          is_today_focus: true,
           waiting_since: null,
           waiting_type: null,
           completed_at: null,
@@ -101,7 +102,6 @@ export async function PATCH(
         patch.completed_at = nowIso;
         patch.waiting_since = null;
         patch.waiting_type = null;
-        patch.is_today_focus = false;
       } else if (body.status === "archived") {
         patch.cancel_reason = body.cancel_reason || "已取消/无需跟进";
         patch.waiting_since = null;

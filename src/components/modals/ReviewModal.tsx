@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { Copy, Sparkles, X, Plus } from "lucide-react";
+import { useEffect, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import type { Matter } from "@/types/relay";
 
 interface ReviewModalProps {
@@ -9,22 +9,14 @@ interface ReviewModalProps {
   templates: Matter[];
   serverDate: string;
   onClose: () => void;
-  onRefresh: () => Promise<void>;
   onNotify: (msg: string) => void;
 }
 
-function getWeekRange(baseDateStr: string, offsetWeeks: number) {
-  const base = new Date(`${baseDateStr}T12:00:00Z`);
-  const day = base.getUTCDay(); // 0=Sun..6=Sat
-  const diffToMon = day === 0 ? -6 : 1 - day;
-  const mon = new Date(base);
-  mon.setUTCDate(base.getUTCDate() + diffToMon + offsetWeeks * 7);
-  const sun = new Date(mon);
-  sun.setUTCDate(mon.getUTCDate() + 6);
-  return {
-    start: mon.toISOString().slice(0, 10),
-    end: sun.toISOString().slice(0, 10),
-  };
+function getDateDaysAgo(dateStr: string, daysAgo: number): string {
+  const d = new Date(`${dateStr}T12:00:00+08:00`);
+  if (Number.isNaN(d.getTime())) return dateStr;
+  d.setDate(d.getDate() - daysAgo);
+  return d.toISOString().slice(0, 10);
 }
 
 export function ReviewModal({
@@ -32,13 +24,10 @@ export function ReviewModal({
   templates,
   serverDate,
   onClose,
-  onRefresh,
   onNotify,
 }: ReviewModalProps) {
-  const initialRange = getWeekRange(serverDate, 0);
-  const [tab, setTab] = useState<"weekly" | "templates">("weekly");
-  const [startDate, setStartDate] = useState(initialRange.start);
-  const [endDate, setEndDate] = useState(initialRange.end);
+  const [startDate, setStartDate] = useState(() => getDateDaysAgo(serverDate, 7));
+  const [endDate, setEndDate] = useState(serverDate);
   const [markdown, setMarkdown] = useState("");
   const [stats, setStats] = useState<{
     done_count: number;
@@ -46,9 +35,20 @@ export function ReviewModal({
     waiting_count: number;
   } | null>(null);
   const [generating, setGenerating] = useState(false);
-  const [applyingTplId, setApplyingTplId] = useState<string | null>(null);
 
-  if (!open) return null;
+  useEffect(() => {
+    setStartDate(getDateDaysAgo(serverDate, 7));
+    setEndDate(serverDate);
+  }, [serverDate]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
 
   async function handleGenerate() {
     if (generating) return;
@@ -64,256 +64,148 @@ export function ReviewModal({
         stats?: { done_count: number; logs_count: number; waiting_count: number };
         error?: string;
       };
-      if (!res.ok) {
-        onNotify(data.error || "周报生成失败");
-      } else {
-        setMarkdown(data.markdown || "");
-        setStats(data.stats || null);
+      if (!res.ok || !data.markdown) {
+        onNotify(data.error || "生成周报失败");
+        return;
       }
+      setMarkdown(data.markdown);
+      setStats(data.stats ?? null);
     } catch {
-      onNotify("网络异常，周报生成失败");
+      onNotify("网络异常，生成周报失败");
     } finally {
       setGenerating(false);
     }
   }
 
-  async function handleCopyMarkdown() {
+  async function handleCopy() {
     if (!markdown.trim()) return;
     try {
       await navigator.clipboard.writeText(markdown);
-      onNotify("Markdown 周报已复制到剪贴板");
     } catch {
-      onNotify("复制失败，请手动复制");
-    }
-  }
-
-  async function handleUseTemplate(tpl: Matter) {
-    const title = window.prompt("请输入基于该 SOP 模板新建的事项名称：", tpl.title.replace(/标准模板|模板/, "").trim() + "（新）");
-    if (!title?.trim()) return;
-    setApplyingTplId(tpl.id);
-    try {
-      const res = await fetch("/api/matters", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: title.trim(), template_id: tpl.id }),
-      });
-      const data = (await res.json()) as { created_tasks_count?: number; error?: string };
-      if (!res.ok) {
-        onNotify(data.error || "套用模板失败");
-      } else {
-        await onRefresh();
-        onNotify(`已新建「${title.trim()}」并展开 ${data.created_tasks_count || 0} 项子任务`);
-        onClose();
+      const ta = document.createElement("textarea");
+      ta.value = markdown;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+      } catch {
+        // ignore
       }
-    } catch {
-      onNotify("网络异常");
-    } finally {
-      setApplyingTplId(null);
+      document.body.removeChild(ta);
     }
+    onNotify("周报 Markdown 已复制");
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div
-        className="w-full max-w-2xl max-h-[85vh] rounded-[8px] border flex flex-col overflow-hidden"
-        style={{
-          backgroundColor: "var(--bg-surface)",
-          borderColor: "var(--border-subtle)",
-        }}
-      >
-        {/* Header */}
-        <div
-          className="h-[44px] px-4 border-b flex items-center justify-between shrink-0"
-          style={{ borderColor: "var(--border-subtle)" }}
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          key="weekly-modal-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.2 }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) onClose();
+          }}
+          className="fixed inset-0 z-50 bg-[#1F1D1A]/20 backdrop-blur-[2px] flex items-center justify-center p-4"
         >
-          <div className="flex items-center gap-4">
-            <span className="text-[13px] font-semibold">沉淀与周报</span>
-            <div className="flex items-center gap-1">
-              {(["weekly", "templates"] as const).map((t) => (
-                <button
-                  key={t}
-                  onClick={() => setTab(t)}
-                  className="px-2.5 py-1 rounded-[4px] text-[12px] font-medium cursor-pointer"
-                  style={{
-                    backgroundColor: tab === t ? "var(--bg-active)" : "transparent",
-                    color:
-                      tab === t ? "var(--text-primary)" : "var(--text-secondary)",
-                  }}
-                >
-                  {t === "weekly" ? "周报汇总" : `SOP 模板 (${templates.length})`}
-                </button>
-              ))}
+          <motion.div
+            initial={{ opacity: 0, scale: 0.96, y: 12 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.96, y: 10 }}
+            transition={{ type: "spring", stiffness: 380, damping: 32 }}
+            className="w-full max-w-[660px] max-h-[86vh] bg-white rounded-[24px] border border-[rgba(31,29,26,0.07)] shadow-2xl flex flex-col overflow-hidden"
+          >
+            {/* Header */}
+            <div className="px-6 py-4 border-b border-[rgba(31,29,26,0.06)] flex items-center justify-between shrink-0">
+              <div>
+                <h3 className="font-serif-journal text-[17px] font-semibold text-[#1F1D1A]">
+                  周报沉淀 · Weekly Review
+                </h3>
+                <p className="text-[12px] text-[#9E978E] mt-0.5 tabular">
+                  Gemini Neon · {startDate} 至 {endDate} · 严格剔除已取消项
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                className="text-[#9E978E] hover:text-[#1F1D1A] text-[13px] px-2.5 py-1 rounded-full hover:bg-[#FAF8F4] cursor-pointer"
+              >
+                关闭
+              </button>
             </div>
-          </div>
-          <button onClick={onClose} className="btn-ghost p-1 rounded-[4px] cursor-pointer">
-            <X size={14} strokeWidth={1.5} />
-          </button>
-        </div>
 
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto p-4">
-          {tab === "weekly" ? (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
+            {/* Body */}
+            <div className="p-6 overflow-y-auto space-y-4">
+              {/* Date range controls */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-[12.5px]">
                   <input
                     type="date"
                     value={startDate}
                     onChange={(e) => setStartDate(e.target.value)}
-                    className="h-[30px] px-2 rounded-[4px] border mono text-[12px]"
-                    style={{
-                      backgroundColor: "var(--bg-canvas)",
-                      borderColor: "var(--border-subtle)",
-                      color: "var(--text-primary)",
-                    }}
+                    className="h-[36px] px-3 rounded-full bg-[#FAF8F4] border border-[rgba(31,29,26,0.08)] tabular text-[#1F1D1A] focus:outline-none"
                   />
-                  <span style={{ color: "var(--text-muted)" }}>至</span>
+                  <span className="text-[#9E978E]">至</span>
                   <input
                     type="date"
                     value={endDate}
                     onChange={(e) => setEndDate(e.target.value)}
-                    className="h-[30px] px-2 rounded-[4px] border mono text-[12px]"
-                    style={{
-                      backgroundColor: "var(--bg-canvas)",
-                      borderColor: "var(--border-subtle)",
-                      color: "var(--text-primary)",
-                    }}
+                    className="h-[36px] px-3 rounded-full bg-[#FAF8F4] border border-[rgba(31,29,26,0.08)] tabular text-[#1F1D1A] focus:outline-none"
                   />
-                  <button
-                    onClick={() => {
-                      const r = getWeekRange(serverDate, 0);
-                      setStartDate(r.start);
-                      setEndDate(r.end);
-                    }}
-                    className="btn-outline px-2 py-1 rounded-[4px] text-[11.5px] cursor-pointer"
-                  >
-                    本周
-                  </button>
-                  <button
-                    onClick={() => {
-                      const r = getWeekRange(serverDate, -1);
-                      setStartDate(r.start);
-                      setEndDate(r.end);
-                    }}
-                    className="btn-outline px-2 py-1 rounded-[4px] text-[11.5px] cursor-pointer"
-                  >
-                    上周
-                  </button>
                 </div>
-
                 <button
-                  onClick={handleGenerate}
+                  type="button"
                   disabled={generating}
-                  className="px-3 py-1.5 rounded-[4px] text-[12px] font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                  style={{
-                    backgroundColor: "var(--accent)",
-                    color: "var(--accent-fg)",
-                  }}
+                  onClick={() => void handleGenerate()}
+                  className="h-[36px] px-4 rounded-full bg-[#1F1D1A] hover:bg-[#33302B] text-white text-[12.5px] font-medium disabled:opacity-45 cursor-pointer transition-colors"
                 >
-                  <Sparkles size={12} strokeWidth={1.5} />
-                  <span>{generating ? "Neon 生成中..." : "生成周报"}</span>
+                  {generating ? "✦ Neon 汇总中..." : "✦ 生成周报"}
                 </button>
               </div>
 
               {stats && (
-                <div
-                  className="mono text-[11.5px] flex items-center gap-4 px-3 py-2 rounded-[5px] border"
-                  style={{
-                    backgroundColor: "var(--bg-canvas)",
-                    borderColor: "var(--border-subtle)",
-                    color: "var(--text-secondary)",
-                  }}
-                >
-                  <span>实质已完成：{stats.done_count} 项（已排除取消归档）</span>
-                  <span>脉络日志：{stats.logs_count} 条</span>
-                  <span>当前等待：{stats.waiting_count} 项</span>
+                <div className="flex flex-wrap items-center gap-2 text-[12px] tabular">
+                  <span className="px-2.5 py-1 rounded-full bg-[#EEF6F2] text-[#5A8F7B] font-medium">
+                    实质完成 {stats.done_count} 项
+                  </span>
+                  <span className="px-2.5 py-1 rounded-full bg-[#EEF4FA] text-[#5B7FA6] font-medium">
+                    脉络日志 {stats.logs_count} 条
+                  </span>
+                  <span className="px-2.5 py-1 rounded-full bg-[#FDF2EA] text-[#D9824C] font-medium">
+                    待推进卡点 {stats.waiting_count} 项
+                  </span>
                 </div>
               )}
 
               <textarea
-                rows={14}
+                rows={12}
                 value={markdown}
                 onChange={(e) => setMarkdown(e.target.value)}
-                placeholder="选择日期区间后点击「生成周报」，Gemini 4 Neon 将汇总实质已完成任务、脉络日志和当前阻塞卡点..."
-                className="w-full rounded-[6px] border p-3.5 text-[12.5px] leading-relaxed mono focus:outline-none"
-                style={{
-                  backgroundColor: "var(--bg-canvas)",
-                  borderColor: "var(--border-subtle)",
-                  color: "var(--text-primary)",
-                }}
+                placeholder="点击右上角「生成周报」，Gemini Neon 将自动拉取该时间区间内实质完成的任务与脉络日志，剔除取消归档项并生成结构化 Markdown 周报。"
+                className="w-full rounded-[16px] bg-[#FAF8F4] border border-[rgba(31,29,26,0.07)] p-4 text-[13px] leading-relaxed text-[#1F1D1A] placeholder:text-[#9E978E] font-mono focus:outline-none resize-none"
               />
 
-              <div className="flex justify-end">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[12px] text-[#9E978E]">
+                  已自动排除已取消（archived）事项 · 模板库现有 {templates.length} 套 SOP
+                </span>
                 <button
-                  onClick={handleCopyMarkdown}
+                  type="button"
                   disabled={!markdown.trim()}
-                  className="btn-outline px-3 py-1.5 rounded-[4px] text-[12px] flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                  onClick={() => void handleCopy()}
+                  className="px-4 py-2 rounded-full text-[13px] font-medium bg-[#1F1D1A] hover:bg-[#33302B] text-white disabled:opacity-40 cursor-pointer transition-colors"
                 >
-                  <Copy size={12} strokeWidth={1.5} />
-                  <span>一键复制 Markdown</span>
+                  一键复制周报
                 </button>
               </div>
             </div>
-          ) : (
-            <div className="space-y-3">
-              {templates.length === 0 ? (
-                <div
-                  className="py-10 text-center text-[12.5px]"
-                  style={{ color: "var(--text-muted)" }}
-                >
-                  暂无 SOP 模板。可在「事项脉络」视图点击「存为 SOP 模板」由 Neon 自动抽离。
-                </div>
-              ) : (
-                templates.map((tpl) => (
-                  <div
-                    key={tpl.id}
-                    className="rounded-[6px] border p-3.5 space-y-2.5"
-                    style={{
-                      backgroundColor: "var(--bg-canvas)",
-                      borderColor: "var(--border-subtle)",
-                    }}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <h3 className="text-[13px] font-semibold">{tpl.title}</h3>
-                        <span
-                          className="mono text-[11px]"
-                          style={{ color: "var(--text-muted)" }}
-                        >
-                          共 {tpl.template_steps?.length || 0} 个标准步骤
-                        </span>
-                      </div>
-                      <button
-                        onClick={() => handleUseTemplate(tpl)}
-                        disabled={applyingTplId === tpl.id}
-                        className="btn-outline px-2.5 py-1 rounded-[4px] text-[11.5px] flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                      >
-                        <Plus size={11} strokeWidth={1.5} />
-                        <span>
-                          {applyingTplId === tpl.id ? "展开中..." : "套用新建事项"}
-                        </span>
-                      </button>
-                    </div>
-                    <ol
-                      className="list-decimal list-inside space-y-1 text-[12px]"
-                      style={{ color: "var(--text-secondary)" }}
-                    >
-                      {(tpl.template_steps || []).map((step, i) => (
-                        <li key={i}>{step}</li>
-                      ))}
-                    </ol>
-                  </div>
-                ))
-              )}
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

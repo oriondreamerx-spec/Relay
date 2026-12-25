@@ -1,16 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { MessageSquare, CheckCircle2 } from "lucide-react";
 import type { Matter, Person, Task } from "@/types/relay";
 import { calcDaysSince } from "@/lib/date";
+import { getInitial, pickMorandi } from "@/lib/morandi";
 
 interface WaitingViewProps {
   tasks: Task[];
   matters: Matter[];
   people: Person[];
-  highlightedTaskIds?: Set<string>;
-  onOpenPing: (task: Task) => void;
+  onOpenPing: (task: Task, personName: string) => void;
   onReceiveProgress: (task: Task) => void;
 }
 
@@ -20,14 +19,13 @@ export function WaitingView({
   tasks,
   matters,
   people,
-  highlightedTaskIds,
   onOpenPing,
   onReceiveProgress,
 }: WaitingViewProps) {
   const [filter, setFilter] = useState<WaitingFilter>("all");
 
   const matterMap = new Map(matters.map((m) => [m.id, m.title]));
-  const personMap = new Map(people.map((p) => [p.id, p.name]));
+  const personMap = new Map(people.map((p) => [p.id, p]));
 
   const list = tasks
     .filter((t) => {
@@ -43,179 +41,111 @@ export function WaitingView({
     );
 
   const tabs: Array<{ id: WaitingFilter; label: string }> = [
-    { id: "all", label: "全部等待" },
+    { id: "all", label: "全部" },
     { id: "external", label: "外部协作" },
     { id: "approval", label: "内部审批" },
   ];
 
   return (
-    <div className="h-full flex flex-col">
-      <div
-        className="px-6 py-4 border-b flex flex-wrap items-center justify-between gap-3 shrink-0"
-        style={{ borderColor: "var(--border-subtle)" }}
-      >
-        <div className="flex items-center gap-3">
-          <h1 className="text-[15px] font-semibold">等待与审批雷达</h1>
-          <span className="mono text-[11.5px]" style={{ color: "var(--text-muted)" }}>
-            {list.length} 项挂起中
-          </span>
+    <div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-7">
+        <div>
+          <h1 className="font-serif-journal text-[26px] font-semibold text-[#1F1D1A]">
+            等待雷达
+          </h1>
+          <p className="text-[14px] text-[#68625B] mt-1">
+            所有卡在外部协作或内部审批的事项，按等待时长降序排列。
+          </p>
         </div>
-        <div
-          className="flex items-center gap-1 p-0.5 rounded-[5px] border"
-          style={{
-            backgroundColor: "var(--bg-sidebar)",
-            borderColor: "var(--border-subtle)",
-          }}
-        >
-          {tabs.map((tab) => {
-            const active = filter === tab.id;
-            return (
-              <button
-                key={tab.id}
-                onClick={() => setFilter(tab.id)}
-                className="px-2.5 py-1 rounded-[4px] text-[12px] transition-colors cursor-pointer"
-                style={{
-                  backgroundColor: active ? "var(--bg-active)" : "transparent",
-                  color: active ? "var(--text-primary)" : "var(--text-secondary)",
-                  fontWeight: active ? 500 : 400,
-                }}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
+        <div className="flex items-center p-1 rounded-full bg-white border border-[rgba(31,29,26,0.06)] text-[12.5px] self-start">
+          {tabs.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setFilter(f.id)}
+              className={`px-3.5 py-1 rounded-full transition-all cursor-pointer ${
+                filter === f.id
+                  ? "bg-[#1F1D1A] text-white font-medium"
+                  : "text-[#68625B] hover:text-[#1F1D1A]"
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-6 py-4">
-        <div
-          className="border rounded-[6px] overflow-x-auto"
-          style={{
-            borderColor: "var(--border-subtle)",
-            backgroundColor: "var(--bg-surface)",
-          }}
-        >
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr
-                className="border-b text-[11px] uppercase tracking-wider"
-                style={{
-                  borderColor: "var(--border-subtle)",
-                  color: "var(--text-muted)",
-                }}
-              >
-                <th className="py-2.5 px-3.5 font-medium">事项名称</th>
-                <th className="py-2.5 px-3 font-medium">归属脉络</th>
-                <th className="py-2.5 px-3 font-medium">类型 / 卡在谁</th>
-                <th className="py-2.5 px-3 font-medium">已等待</th>
-                <th className="py-2.5 px-3.5 font-medium text-right">操作</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y" style={{ borderColor: "var(--border-subtle)" }}>
-              {list.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={5}
-                    className="py-10 text-center text-[12px]"
-                    style={{ color: "var(--text-muted)" }}
-                  >
-                    当前筛选下无等待事项
-                  </td>
-                </tr>
-              ) : (
-                list.map((t) => {
-                  const days = calcDaysSince(t.waiting_since || t.first_seen_date);
-                  const isCrit = days >= 4;
-                  const isWarn = days >= 2 && days < 4;
-                  const badgeColor = isCrit
-                    ? "var(--status-danger)"
-                    : isWarn
-                    ? "var(--status-warn)"
-                    : "var(--text-secondary)";
-                  const badgeBg = isCrit
-                    ? "var(--status-danger-bg)"
-                    : isWarn
-                    ? "var(--status-warn-bg)"
-                    : "var(--bg-active)";
-                  const matterName = t.matter_id
-                    ? matterMap.get(t.matter_id) || "未归类"
-                    : "未归类";
-                  const personName = t.person_id
-                    ? personMap.get(t.person_id) || "相关方"
-                    : "相关方";
+      <div className="pebble-card p-3 sm:p-4 divide-y divide-[rgba(31,29,26,0.05)]">
+        {list.length === 0 ? (
+          <div className="py-12 text-center text-[13.5px] text-[#9E978E]">
+            当前筛选无等待项
+          </div>
+        ) : (
+          list.map((t) => {
+            const person = t.person_id ? personMap.get(t.person_id) : null;
+            const personName = person?.name || "相关方";
+            const matterName = t.matter_id
+              ? matterMap.get(t.matter_id) || "日常事项"
+              : "日常事项";
+            const mc = pickMorandi(person?.id || personName);
+            const waitingDays = calcDaysSince(
+              t.waiting_since || t.first_seen_date
+            );
+            const dayColor =
+              waitingDays >= 4
+                ? "#C65D4B"
+                : waitingDays >= 2
+                ? "#D9824C"
+                : "#9E978E";
 
-                  return (
-                    <tr
-                      key={t.id}
-                      className={`row-hover ${
-                        highlightedTaskIds?.has(t.id) ? "relay-task-land" : ""
-                      }`}
-                      style={{ borderColor: "var(--border-subtle)" }}
-                    >
-                      <td className="py-2.5 px-3.5">
-                        <div className="text-[13px] font-medium">{t.title}</div>
-                        {t.follow_up_date && (
-                          <div
-                            className="mono text-[11px] mt-0.5"
-                            style={{ color: "var(--text-muted)" }}
-                          >
-                            约定跟进：{t.follow_up_date}
-                          </div>
-                        )}
-                      </td>
-                      <td
-                        className="py-2.5 px-3 text-[12px]"
-                        style={{ color: "var(--text-secondary)" }}
+            return (
+              <div
+                key={t.id}
+                className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-[#FAF8F4]/80 rounded-[16px] transition-colors"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div
+                    className="w-10 h-10 rounded-full flex items-center justify-center text-[13.5px] font-semibold shrink-0"
+                    style={{ background: mc.bg, color: mc.color }}
+                  >
+                    {getInitial(personName)}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[15px] font-medium text-[#1F1D1A]">
+                      {t.title}
+                    </div>
+                    <div className="text-[12.5px] text-[#9E978E] mt-0.5 tabular">
+                      {personName} · {matterName} ·{" "}
+                      <span
+                        className="font-semibold"
+                        style={{ color: dayColor }}
                       >
-                        {matterName}
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className="text-[11px] px-1.5 py-0.5 rounded-[3px] border"
-                            style={{
-                              borderColor: "var(--border-subtle)",
-                              color: "var(--text-secondary)",
-                            }}
-                          >
-                            {t.waiting_type === "approval" ? "审批" : "外部"}
-                          </span>
-                          <span className="text-[12.5px]">{personName}</span>
-                        </div>
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <span
-                          className="mono text-[11.5px] px-1.5 py-0.5 rounded-[3px]"
-                          style={{ color: badgeColor, backgroundColor: badgeBg }}
-                        >
-                          {days} 天
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-3.5 text-right">
-                        <div className="inline-flex items-center gap-1.5">
-                          <button
-                            onClick={() => onOpenPing(t)}
-                            className="btn-outline px-2 py-1 rounded-[4px] text-[11.5px] inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <MessageSquare size={11} strokeWidth={1.5} />
-                            <span>催办话术</span>
-                          </button>
-                          <button
-                            onClick={() => onReceiveProgress(t)}
-                            className="btn-outline px-2 py-1 rounded-[4px] text-[11.5px] inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <CheckCircle2 size={11} strokeWidth={1.5} />
-                            <span>收到推进</span>
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                        已等 {waitingDays} 天
+                      </span>
+                      {t.follow_up_date && ` · 约定 ${t.follow_up_date}`}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onOpenPing(t, personName)}
+                    className="px-3.5 py-1.5 rounded-full text-[12.5px] bg-white border border-[rgba(31,29,26,0.09)] text-[#1F1D1A] hover:border-[#D9824C] hover:text-[#D9824C] transition-colors cursor-pointer"
+                  >
+                    催办话术
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onReceiveProgress(t)}
+                    className="px-3.5 py-1.5 rounded-full text-[12.5px] bg-[#EEF6F2] text-[#5A8F7B] font-medium hover:opacity-85 transition-opacity cursor-pointer"
+                  >
+                    收到推进
+                  </button>
+                </div>
+              </div>
+            );
+          })
+        )}
       </div>
     </div>
   );

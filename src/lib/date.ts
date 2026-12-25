@@ -114,3 +114,26 @@ export function formatLogTimestamp(
   const get = (t: string) => parts.find((p) => p.type === t)?.value || "00";
   return `${get("month")}/${get("day")} ${get("hour")}:${get("minute")}`;
 }
+
+export function formatShortDateTime(
+  isoStr: string,
+  tz = "Asia/Shanghai"
+): string {
+  const d = new Date(isoStr);
+  if (Number.isNaN(d.getTime())) return "";
+  const now = new Date();
+  const fmtDay = (dt: Date) =>
+    new Intl.DateTimeFormat("sv-SE", {
+      timeZone: tz,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(dt);
+  const targetDay = fmtDay(d);
+  const todayDay = fmtDay(now);
+  const yesterday = new Date(now.getTime() - 86400000);
+  const hm = formatTimeHM(isoStr, tz);
+  if (targetDay === todayDay) return `今天 ${hm}`;
+  if (targetDay === fmtDay(yesterday)) return `昨天 ${hm}`;
+  return formatLogTimestamp(isoStr, tz);
+}

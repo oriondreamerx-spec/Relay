@@ -1,11 +1,11 @@
 {
-  "name": "Relay · 个人事务中枢",
+  "name": "Relay · 晨光手账 Pro",
   "short_name": "Relay",
-  "description": "AI 原生个人事务中枢：速记流、今日作战台与等待雷达",
+  "description": "AI 原生个人事务中枢：晨光手账、7 态灵动岛、等待雷达与事项脉络",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#111214",
-  "theme_color": "#111214",
+  "background_color": "#FAF8F4",
+  "theme_color": "#FAF8F4",
   "orientation": "portrait-primary",
   "icons": [
     {

@@ -1,14 +1,6 @@
 "use client";
 
-import { useState } from "react";
-import {
-  MessageSquare,
-  Clock,
-  Send,
-  RotateCcw,
-  Calendar,
-  CheckCircle2,
-} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import type {
   ClarificationOption,
   Matter,
@@ -17,12 +9,8 @@ import type {
   StreamEvent,
   Task,
 } from "@/types/relay";
-import {
-  calcDaysSince,
-  formatLogTimestamp,
-  formatTimeHM,
-  isSameDayInTimezone,
-} from "@/lib/date";
+import { calcDaysSince, formatTimeHM, isSameDayInTimezone } from "@/lib/date";
+import { burstSparkles } from "@/lib/morandi";
 
 interface MobileCopilotProps {
   tasks: Task[];
@@ -31,12 +19,28 @@ interface MobileCopilotProps {
   streamEvents: StreamEvent[];
   serverDate: string;
   timezone: string;
+  isOffline: boolean;
   onToggleDone: (task: Task) => void;
-  onOpenPing: (task: Task) => void;
+  onOpenPing: (task: Task, personName: string) => void;
   onReceiveProgress: (task: Task) => void;
   onStreamSuccess: (res: StreamApiResponse) => Promise<void>;
   onUndoEvent: (eventId: string) => Promise<void>;
   onNotify: (msg: string) => void;
+}
+
+type MobileTab = "stream" | "board";
+type BoardFilter = "today" | "all" | "waiting";
+type TopIslandState = "idle" | "voice" | "thinking" | "sync" | "error";
+
+interface SpeechRecLike {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((e: { results: { length: number; [k: number]: { 0: { transcript: string } } } }) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  abort: () => void;
 }
 
 export function MobileCopilot({
@@ -46,6 +50,7 @@ export function MobileCopilot({
   streamEvents,
   serverDate,
   timezone,
+  isOffline,
   onToggleDone,
   onOpenPing,
   onReceiveProgress,
@@ -53,53 +58,74 @@ export function MobileCopilot({
   onUndoEvent,
   onNotify,
 }: MobileCopilotProps) {
-  const [tab, setTab] = useState<"stream" | "today">("stream");
+  const [tab, setTab] = useState<MobileTab>("stream");
+  const [boardFilter, setBoardFilter] = useState<BoardFilter>("today");
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
+
+  // Compact top Dynamic Island state
+  const [islandState, setIslandState] = useState<TopIslandState>("idle");
+  const [islandLabel, setIslandLabel] = useState("");
+  const islandTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Clarification & Undo
   const [clarification, setClarification] = useState<{
     rawInput: string;
     question: string;
     options: ClarificationOption[];
   } | null>(null);
+  const [lastUndoId, setLastUndoId] = useState<string | null>(null);
+
+  // Mobile Ping sheet
+  const [mobilePing, setMobilePing] = useState<{
+    task: Task;
+    personName: string;
+    tone: "polite" | "direct";
+    draft: string;
+    loading: boolean;
+  } | null>(null);
+
+  const msgEndRef = useRef<HTMLDivElement>(null);
+  const recRef = useRef<SpeechRecLike | null>(null);
+  const spokenRef = useRef("");
 
   const matterMap = new Map(matters.map((m) => [m.id, m.title]));
   const personMap = new Map(people.map((p) => [p.id, p.name]));
 
-  const scheduled = tasks
-    .filter(
-      (t) =>
-        t.status !== "done" &&
-        t.status !== "archived" &&
-        isSameDayInTimezone(t.due_time, serverDate, timezone)
-    )
-    .sort((a, b) => (a.due_time || "").localeCompare(b.due_time || ""));
-  const scheduledIds = new Set(scheduled.map((t) => t.id));
+  const flashIsland = (
+    next: TopIslandState,
+    label: string,
+    durationMs = 2400
+  ) => {
+    setIslandState(next);
+    setIslandLabel(label);
+    if (islandTimerRef.current) clearTimeout(islandTimerRef.current);
+    if (next !== "idle" && durationMs > 0) {
+      islandTimerRef.current = setTimeout(() => {
+        setIslandState("idle");
+        setIslandLabel("");
+      }, durationMs);
+    }
+  };
 
-  const focusList = tasks.filter(
-    (t) =>
-      t.is_today_focus &&
-      t.status !== "done" &&
-      t.status !== "archived" &&
-      !scheduledIds.has(t.id)
-  );
+  useEffect(() => {
+    if (tab === "stream") {
+      msgEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [streamEvents.length, tab]);
 
-  const pingList = tasks
-    .filter((t) => {
-      if (t.status !== "waiting") return false;
-      const days = calcDaysSince(t.waiting_since || t.first_seen_date);
-      const isDue = Boolean(t.follow_up_date && t.follow_up_date <= serverDate);
-      return days >= 2 || isDue;
-    })
-    .sort(
-      (a, b) =>
-        calcDaysSince(b.waiting_since || b.first_seen_date) -
-        calcDaysSince(a.waiting_since || a.first_seen_date)
-    );
-
-  async function handleSend(rawText: string, selectedTaskId?: string) {
+  async function submitText(rawText: string, selectedTaskId?: string) {
     const text = rawText.trim();
     if (!text || sending) return;
+    if (isOffline) {
+      flashIsland("error", "网络已断开", 2600);
+      return;
+    }
+
     setSending(true);
+    setInput("");
+    flashIsland("thinking", "Helium 调度中…", 0);
+
     try {
       const res = await fetch("/api/stream", {
         method: "POST",
@@ -113,394 +139,583 @@ export function MobileCopilot({
       });
       const data = (await res.json()) as StreamApiResponse;
       if (!res.ok) {
-        onNotify(data.error || "发送失败");
+        flashIsland("error", data.error || "解析失败", 2600);
         return;
       }
+
       if (data.needs_clarification && data.clarification_options?.length) {
         setClarification({
           rawInput: text,
           question: data.clarification_question || "请确认具体任务：",
           options: data.clarification_options,
         });
+        flashIsland("idle", "", 0);
         return;
       }
+
       setClarification(null);
-      setInput("");
       await onStreamSuccess(data);
+      if (data.event_id) setLastUndoId(data.event_id);
+      flashIsland("sync", "已实时同步至桌面", 2400);
     } catch {
-      onNotify("网络异常，请重试");
+      flashIsland("error", "网络异常，请重试", 2600);
     } finally {
       setSending(false);
     }
   }
 
-  const chronologicalEvents = [...streamEvents].slice(0, 20).reverse();
+  function startMobileVoice() {
+    if (typeof window === "undefined") return;
+    const win = window as unknown as {
+      SpeechRecognition?: new () => SpeechRecLike;
+      webkitSpeechRecognition?: new () => SpeechRecLike;
+    };
+    const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      onNotify("当前手机浏览器暂不支持语音转文字");
+      return;
+    }
+
+    try {
+      recRef.current?.abort();
+    } catch {
+      // ignore
+    }
+
+    spokenRef.current = "";
+    flashIsland("voice", "语音聆听中…", 0);
+
+    try {
+      const rec = new SpeechRec();
+      rec.lang = "zh-CN";
+      rec.continuous = false;
+      rec.interimResults = true;
+      rec.onresult = (e) => {
+        let str = "";
+        for (let i = 0; i < e.results.length; i++) {
+          str += e.results[i][0].transcript;
+        }
+        spokenRef.current = str.trim();
+        setInput(spokenRef.current);
+      };
+      rec.onerror = () => {
+        flashIsland("idle", "", 0);
+      };
+      rec.onend = () => {
+        const finalText = spokenRef.current.trim();
+        if (finalText) {
+          void submitText(finalText);
+        } else {
+          flashIsland("idle", "", 0);
+        }
+      };
+      recRef.current = rec;
+      rec.start();
+    } catch {
+      flashIsland("idle", "", 0);
+    }
+  }
+
+  async function openMobilePing(
+    task: Task,
+    personName: string,
+    tone: "polite" | "direct" = "polite"
+  ) {
+    onOpenPing(task, personName);
+    setMobilePing({ task, personName, tone, draft: "", loading: true });
+    try {
+      const res = await fetch("/api/ai/ping-draft", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ task_id: task.id, tone }),
+      });
+      const data = (await res.json()) as { draft?: string; error?: string };
+      if (!res.ok || !data.draft) {
+        setMobilePing(null);
+        onNotify(data.error || "生成话术失败");
+        return;
+      }
+      setMobilePing({
+        task,
+        personName,
+        tone,
+        draft: data.draft,
+        loading: false,
+      });
+    } catch {
+      setMobilePing(null);
+      onNotify("网络异常");
+    }
+  }
+
+  // Board lists
+  const todayItems = tasks.filter((t) => {
+    if (t.status === "archived" || t.status === "waiting") return false;
+    return (
+      t.is_today_focus ||
+      isSameDayInTimezone(t.due_time, serverDate, timezone) ||
+      (t.status === "done" &&
+        isSameDayInTimezone(t.completed_at, serverDate, timezone))
+    );
+  });
+  const allTodoItems = tasks.filter((t) => t.status === "todo");
+  const waitingItems = tasks
+    .filter((t) => t.status === "waiting")
+    .sort(
+      (a, b) =>
+        calcDaysSince(b.waiting_since || b.first_seen_date) -
+        calcDaysSince(a.waiting_since || a.first_seen_date)
+    );
+
+  const visibleBoardItems =
+    boardFilter === "today"
+      ? todayItems
+      : boardFilter === "all"
+      ? allTodoItems
+      : waitingItems;
+
+  const chronologicalEvents = [...streamEvents].reverse().slice(-20);
 
   return (
-    <div
-      className="h-dvh flex flex-col"
-      style={{ backgroundColor: "var(--bg-canvas)" }}
-    >
-      {/* Mobile Header */}
-      <header
-        className="h-[46px] px-4 border-b flex items-center justify-between shrink-0"
-        style={{
-          backgroundColor: "var(--bg-sidebar)",
-          borderColor: "var(--border-subtle)",
-        }}
-      >
-        <div className="flex items-center gap-2">
-          <span className="font-semibold text-[13.5px]">Relay 副驾</span>
-          <span className="mono text-[11px]" style={{ color: "var(--text-muted)" }}>
-            {serverDate.slice(5)}
-          </span>
+    <div className="h-dvh flex flex-col bg-[#FAF8F4] relative overflow-hidden">
+      <div className="ambient-sunlight" />
+      <div className="paper-grain" />
+
+      {/* Top Bar + Compact Mobile Dynamic Island */}
+      <header className="relative z-20 pt-3 pb-2.5 px-4 bg-[#FAF8F4]/90 backdrop-blur-md border-b border-[rgba(31,29,26,0.05)] flex items-center justify-between min-h-[52px]">
+        <span className="font-serif-journal font-semibold text-[15px] text-[#1F1D1A]">
+          Relay
+        </span>
+
+        {/* Top Dynamic Island Pill */}
+        <div
+          className="phone-di h-[32px] px-3 flex items-center justify-center gap-2 overflow-hidden"
+          style={{
+            minWidth: islandState === "idle" ? 116 : 196,
+          }}
+        >
+          {islandState === "idle" ? (
+            <div className="flex items-center gap-1.5 text-[11px] text-white/85 tabular">
+              <span className="gemini-orb !w-2.5 !h-2.5" />
+              <span>
+                {isOffline ? "离线" : `今日 ${todayItems.filter((t) => t.status === "done").length}/${todayItems.length}`}
+              </span>
+            </div>
+          ) : islandState === "voice" ? (
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] text-white/90">{islandLabel}</span>
+              <div className="flex items-center gap-[2px] h-[14px]">
+                <span className="wave-bar" style={{ "--h": "12px", background: "#60A5FA" } as React.CSSProperties} />
+                <span className="wave-bar" style={{ "--h": "16px", background: "#C084FC", animationDelay: "0.1s" } as React.CSSProperties} />
+                <span className="wave-bar" style={{ "--h": "10px", background: "#34D399", animationDelay: "0.2s" } as React.CSSProperties} />
+              </div>
+            </div>
+          ) : islandState === "thinking" ? (
+            <div className="flex items-center gap-2 text-[11px] text-white/90">
+              <span className="gemini-orb !w-3 !h-3" />
+              <span>{islandLabel}</span>
+            </div>
+          ) : islandState === "sync" ? (
+            <div className="flex items-center gap-1.5 text-[11px] text-white font-medium">
+              <span className="w-3.5 h-3.5 rounded-full bg-[#5A8F7B] flex items-center justify-center text-[9px]">
+                ✓
+              </span>
+              <span>{islandLabel}</span>
+            </div>
+          ) : (
+            <div className="flex items-center gap-1.5 text-[11px] text-[#FCEEEB]">
+              <span className="w-2 h-2 rounded-full bg-[#C65D4B]" />
+              <span className="truncate max-w-[160px]">{islandLabel}</span>
+            </div>
+          )}
         </div>
-        <span className="mono text-[11px]" style={{ color: "var(--text-secondary)" }}>
-          焦点 {focusList.length} · 待催 {pingList.length}
+
+        <span className="tabular text-[11px] text-[#9E978E]">
+          {serverDate.slice(5)}
         </span>
       </header>
 
       {/* Main Content */}
-      {tab === "stream" ? (
-        <div className="flex-1 min-h-0 flex flex-col">
-          <div className="flex-1 overflow-y-auto px-3.5 py-3 space-y-3">
-            {chronologicalEvents.length === 0 ? (
-              <div
-                className="py-12 text-center text-[12.5px]"
-                style={{ color: "var(--text-muted)" }}
-              >
-                像给自己发微信一样语音或打字录入，桌面端会秒级同步更新
-              </div>
-            ) : (
-              chronologicalEvents.map((ev) => (
-                <div key={ev.id} className="space-y-1.5">
-                  <div className="flex justify-end">
-                    <div
-                      className="max-w-[85%] rounded-[8px] px-3 py-2 text-[13px] border"
-                      style={{
-                        backgroundColor: "var(--bg-active)",
-                        borderColor: "var(--border-subtle)",
-                      }}
-                    >
-                      <p className="whitespace-pre-wrap">{ev.raw_input}</p>
-                      <div
-                        className="mono text-[10px] mt-1 text-right"
-                        style={{ color: "var(--text-muted)" }}
-                      >
-                        {formatLogTimestamp(ev.created_at, timezone)}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex justify-start">
-                    <div
-                      className="max-w-[88%] rounded-[8px] px-3 py-2 text-[12.5px] border space-y-1.5"
-                      style={{
-                        backgroundColor: "var(--bg-surface)",
-                        borderColor: "var(--border-subtle)",
-                      }}
-                    >
-                      <p>{ev.ai_summary || "已同步更新"}</p>
-                      {!ev.is_reverted ? (
-                        <button
-                          onClick={() => onUndoEvent(ev.id)}
-                          className="text-[11px] flex items-center gap-1 cursor-pointer"
-                          style={{ color: "var(--text-muted)" }}
-                        >
-                          <RotateCcw size={10} strokeWidth={1.5} />
-                          <span>撤销</span>
-                        </button>
-                      ) : (
-                        <span
-                          className="text-[11px]"
-                          style={{ color: "var(--text-muted)" }}
-                        >
-                          已撤销
-                        </span>
-                      )}
-                    </div>
-                  </div>
+      <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden">
+        {tab === "stream" ? (
+          <>
+            <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
+              {chronologicalEvents.length === 0 ? (
+                <div className="py-16 text-center space-y-2">
+                  <p className="font-serif-journal text-[16px] text-[#1F1D1A]">
+                    随时倾倒一句，电脑 1 秒同步
+                  </p>
+                  <p className="text-[12.5px] text-[#9E978E]">
+                    例如：明天上午10点跟王主任碰方案 / 郭老师说接待不用跟进了
+                  </p>
                 </div>
-              ))
-            )}
-          </div>
+              ) : (
+                chronologicalEvents.map((ev) => (
+                  <div key={ev.id} className="space-y-2">
+                    <div className="flex flex-col items-end">
+                      <div className="max-w-[85%] px-3.5 py-2 rounded-[18px] rounded-br-[4px] bg-[#1F1D1A] text-white text-[13px] leading-relaxed">
+                        {ev.raw_input}
+                      </div>
+                      <span className="tabular text-[10px] text-[#9E978E] mt-1">
+                        {formatTimeHM(ev.created_at, timezone)}
+                      </span>
+                    </div>
+                    <div className="flex flex-col items-start">
+                      <div className="max-w-[90%] px-3.5 py-2 rounded-[18px] rounded-bl-[4px] bg-white border border-[rgba(31,29,26,0.06)] text-[#4E4A45] text-[12.5px] shadow-2xs flex items-center gap-2">
+                        <span>
+                          {ev.is_reverted
+                            ? `已撤销：${ev.ai_summary || "上次变更"}`
+                            : ev.ai_summary || "已更新工作台"}
+                        </span>
+                        {!ev.is_reverted && ev.id === lastUndoId && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setLastUndoId(null);
+                              void onUndoEvent(ev.id);
+                            }}
+                            className="shrink-0 text-[11px] px-2 py-0.5 rounded-full bg-[#FAF8F4] text-[#D9824C] font-medium"
+                          >
+                            撤销
+                          </button>
+                        )}
+                      </div>
+                      <span className="tabular text-[10px] text-[#9E978E] mt-1">
+                        Relay · {formatTimeHM(ev.created_at, timezone)}
+                      </span>
+                    </div>
+                  </div>
+                ))
+              )}
+              <div ref={msgEndRef} />
+            </div>
 
-          {clarification && (
-            <div
-              className="mx-3 mb-2 p-2.5 rounded-[6px] border space-y-2"
-              style={{
-                backgroundColor: "var(--bg-elevated)",
-                borderColor: "var(--border-strong)",
-              }}
-            >
-              <div className="text-[12px] font-medium">{clarification.question}</div>
-              <div className="flex flex-wrap gap-1.5">
-                {clarification.options.map((opt) => (
+            {/* Clarification Popover */}
+            {clarification && (
+              <div className="mx-3 mb-2 p-3.5 rounded-[18px] bg-[#141417] text-white space-y-2.5 shadow-xl">
+                <div className="flex items-center justify-between gap-2 text-[12.5px]">
+                  <span>{clarification.question}</span>
                   <button
-                    key={opt.task_id}
-                    onClick={() => handleSend(clarification.rawInput, opt.task_id)}
-                    className="btn-outline px-2 py-1 rounded-[4px] text-[12px]"
+                    type="button"
+                    onClick={() => setClarification(null)}
+                    className="text-white/50 text-[11px]"
                   >
-                    {opt.title}
+                    取消
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {clarification.options.map((opt) => (
+                    <button
+                      key={opt.task_id}
+                      type="button"
+                      onClick={() =>
+                        void submitText(clarification.rawInput, opt.task_id)
+                      }
+                      className="px-3 py-1.5 rounded-full bg-white/15 text-[12px] text-white"
+                    >
+                      {opt.title}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Mobile Input Bar */}
+            <div className="p-3 bg-white/95 border-t border-[rgba(31,29,26,0.06)] space-y-2 shrink-0">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void submitText(input);
+                }}
+                className="flex items-center gap-2"
+              >
+                <button
+                  type="button"
+                  onClick={startMobileVoice}
+                  aria-label="语音速记"
+                  className="w-[38px] h-[38px] rounded-full bg-[#141417] text-white flex items-center justify-center shrink-0"
+                >
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                  >
+                    <rect x="5.8" y="1.8" width="4.4" height="7.4" rx="2.2" />
+                    <path d="M3.5 7.5a4.5 4.5 0 0 0 9 0" />
+                    <line x1="8" y1="12" x2="8" y2="14.5" />
+                  </svg>
+                </button>
+                <input
+                  type="text"
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  placeholder="发一句进展或新待办..."
+                  className="flex-1 h-[38px] px-3.5 rounded-full bg-[#FAF8F4] border border-[rgba(31,29,26,0.07)] text-[13px] text-[#1F1D1A] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={sending || !input.trim()}
+                  className="h-[38px] px-4 rounded-full bg-[#1F1D1A] text-white text-[12.5px] font-medium disabled:opacity-40 shrink-0"
+                >
+                  发送
+                </button>
+              </form>
+            </div>
+          </>
+        ) : (
+          <>
+            {/* Board 3-segment switcher */}
+            <div className="p-3 bg-white/90 border-b border-[rgba(31,29,26,0.05)] shrink-0">
+              <div className="grid grid-cols-3 p-0.5 rounded-full bg-[#FAF8F4] text-[12px]">
+                {(
+                  [
+                    { id: "today", label: "今日" },
+                    { id: "all", label: "全部待办" },
+                    { id: "waiting", label: "等待中" },
+                  ] as const
+                ).map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => setBoardFilter(s.id)}
+                    className={`py-1.5 rounded-full transition-all ${
+                      boardFilter === s.id
+                        ? "bg-white text-[#1F1D1A] font-semibold shadow-2xs"
+                        : "text-[#68625B]"
+                    }`}
+                  >
+                    {s.label}
                   </button>
                 ))}
               </div>
             </div>
-          )}
 
-          {/* Chat Input */}
-          <div
-            className="p-2.5 border-t flex items-end gap-2 shrink-0"
-            style={{
-              backgroundColor: "var(--bg-sidebar)",
-              borderColor: "var(--border-subtle)",
-            }}
-          >
-            <textarea
-              rows={1}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder="语音转文字或输入事实变更..."
-              className="flex-1 rounded-[6px] border px-3 py-2 text-[13px] max-h-[96px] resize-none focus:outline-none"
-              style={{
-                backgroundColor: "var(--bg-canvas)",
-                borderColor: "var(--border-subtle)",
-                color: "var(--text-primary)",
-              }}
-            />
-            <button
-              disabled={sending || !input.trim()}
-              onClick={() => handleSend(input)}
-              className="h-[36px] px-3 rounded-[6px] flex items-center justify-center shrink-0 disabled:opacity-45"
-              style={{
-                backgroundColor: "var(--accent)",
-                color: "var(--accent-fg)",
-              }}
-            >
-              <Send size={14} strokeWidth={1.5} />
-            </button>
-          </div>
-        </div>
-      ) : (
-        <div className="flex-1 overflow-y-auto px-3.5 py-4 space-y-5">
-          {/* Scheduled */}
-          <section>
-            <h2
-              className="text-[11px] font-semibold uppercase tracking-wider mb-2"
-              style={{ color: "var(--text-secondary)" }}
-            >
-              今日时间锚点 ({scheduled.length})
-            </h2>
-            <div
-              className="border rounded-[6px] divide-y"
-              style={{
-                backgroundColor: "var(--bg-surface)",
-                borderColor: "var(--border-subtle)",
-              }}
-            >
-              {scheduled.length === 0 ? (
-                <div className="p-3 text-[12px]" style={{ color: "var(--text-muted)" }}>
-                  今日暂无定时日程
+            <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5">
+              {visibleBoardItems.length === 0 ? (
+                <div className="py-12 text-center text-[13px] text-[#9E978E]">
+                  暂无事项
                 </div>
               ) : (
-                scheduled.map((t) => (
-                  <div
-                    key={t.id}
-                    className="p-3 flex items-center justify-between gap-2"
-                    style={{ borderColor: "var(--border-subtle)" }}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <input
-                        type="checkbox"
-                        checked={t.status === "done"}
-                        onChange={() => onToggleDone(t)}
-                        className="r-check"
-                      />
-                      <span
-                        className="mono text-[11px] px-1.5 py-0.5 rounded-[3px] shrink-0"
-                        style={{
-                          color: "var(--status-warn)",
-                          backgroundColor: "var(--status-warn-bg)",
-                        }}
-                      >
-                        {t.due_time_label || formatTimeHM(t.due_time, timezone)}
-                      </span>
-                      <span className="text-[13px] truncate">{t.title}</span>
-                    </div>
-                    <a
-                      href={`/api/tasks/${t.id}/ics`}
-                      download
-                      className="btn-outline p-1.5 rounded-[4px] shrink-0"
-                    >
-                      <Calendar size={12} strokeWidth={1.5} />
-                    </a>
-                  </div>
-                ))
-              )}
-            </div>
-          </section>
+                visibleBoardItems.map((t) => {
+                  const isDone = t.status === "done";
+                  const matterName = t.matter_id
+                    ? matterMap.get(t.matter_id) || "日常事项"
+                    : "日常事项";
+                  const personName = t.person_id
+                    ? personMap.get(t.person_id) || "相关方"
+                    : "相关方";
+                  const waitDays = calcDaysSince(
+                    t.waiting_since || t.first_seen_date
+                  );
+                  const timeLabel =
+                    t.due_time_label ||
+                    (t.due_time ? formatTimeHM(t.due_time, timezone) : null);
 
-          {/* Focus */}
-          <section>
-            <h2
-              className="text-[11px] font-semibold uppercase tracking-wider mb-2"
-              style={{ color: "var(--text-secondary)" }}
-            >
-              今日焦点 ({focusList.length})
-            </h2>
-            <div
-              className="border rounded-[6px] divide-y"
-              style={{
-                backgroundColor: "var(--bg-surface)",
-                borderColor: "var(--border-subtle)",
-              }}
-            >
-              {focusList.length === 0 ? (
-                <div className="p-3 text-[12px]" style={{ color: "var(--text-muted)" }}>
-                  暂无今日焦点
-                </div>
-              ) : (
-                focusList.map((t) => (
-                  <div
-                    key={t.id}
-                    className="p-3 flex items-center gap-2.5"
-                    style={{ borderColor: "var(--border-subtle)" }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={t.status === "done"}
-                      onChange={() => onToggleDone(t)}
-                      className="r-check"
-                    />
-                    <div className="min-w-0">
-                      <div className="text-[13px] truncate">{t.title}</div>
-                      {t.matter_id && matterMap.get(t.matter_id) && (
-                        <div
-                          className="text-[11px]"
-                          style={{ color: "var(--text-muted)" }}
-                        >
-                          {matterMap.get(t.matter_id)}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          </section>
-
-          {/* Ping */}
-          <section>
-            <h2
-              className="text-[11px] font-semibold uppercase tracking-wider mb-2"
-              style={{ color: "var(--status-warn)" }}
-            >
-              今日该催 ({pingList.length})
-            </h2>
-            <div
-              className="border rounded-[6px] divide-y"
-              style={{
-                backgroundColor: "var(--bg-surface)",
-                borderColor: "var(--border-subtle)",
-              }}
-            >
-              {pingList.length === 0 ? (
-                <div className="p-3 text-[12px]" style={{ color: "var(--text-muted)" }}>
-                  暂无超期等待项
-                </div>
-              ) : (
-                pingList.map((t) => {
-                  const days = calcDaysSince(t.waiting_since || t.first_seen_date);
-                  const personName = t.person_id ? personMap.get(t.person_id) : null;
                   return (
                     <div
                       key={t.id}
-                      className="p-3 space-y-2"
-                      style={{ borderColor: "var(--border-subtle)" }}
+                      className="p-3.5 rounded-[16px] bg-white border border-[rgba(31,29,26,0.05)] flex items-center justify-between gap-2.5 shadow-2xs"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[13px] font-medium truncate">
-                          {t.title}
-                        </span>
-                        <span
-                          className="mono text-[11px] px-1.5 py-0.5 rounded-[3px] shrink-0"
-                          style={{
-                            color:
-                              days >= 4
-                                ? "var(--status-danger)"
-                                : "var(--status-warn)",
-                            backgroundColor:
-                              days >= 4
-                                ? "var(--status-danger-bg)"
-                                : "var(--status-warn-bg)",
-                          }}
-                        >
-                          {days}天
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span
-                          className="text-[11.5px]"
-                          style={{ color: "var(--text-secondary)" }}
-                        >
-                          {personName ? `@${personName}` : "外部协作"}
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            onClick={() => onOpenPing(t)}
-                            className="btn-outline px-2 py-1 rounded-[4px] text-[11.5px]"
+                      <div className="flex items-center gap-3 min-w-0">
+                        {t.status !== "waiting" && (
+                          <input
+                            type="checkbox"
+                            checked={isDone}
+                            onChange={(e) => {
+                              if (!isDone) {
+                                const rect =
+                                  e.currentTarget.getBoundingClientRect();
+                                burstSparkles(
+                                  rect.left + rect.width / 2,
+                                  rect.top + rect.height / 2
+                                );
+                              }
+                              onToggleDone(t);
+                              flashIsland("sync", "已同步至桌面", 1800);
+                            }}
+                            className="tactile-check"
+                          />
+                        )}
+                        <div className="min-w-0">
+                          <div
+                            className={`text-[13.5px] font-medium truncate ${
+                              isDone
+                                ? "line-through text-[#9E978E]"
+                                : "text-[#1F1D1A]"
+                            }`}
                           >
-                            催办话术
-                          </button>
-                          <button
-                            onClick={() => onReceiveProgress(t)}
-                            className="btn-outline px-2 py-1 rounded-[4px] text-[11.5px] inline-flex items-center gap-1"
-                          >
-                            <CheckCircle2 size={11} strokeWidth={1.5} />
-                            <span>收到推进</span>
-                          </button>
+                            {t.title}
+                          </div>
+                          <div className="text-[11.5px] text-[#9E978E] mt-0.5 tabular">
+                            {t.status === "waiting"
+                              ? `${personName} · 已等 ${waitDays} 天`
+                              : matterName}
+                          </div>
                         </div>
                       </div>
+
+                      {t.status === "waiting" ? (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void openMobilePing(t, personName, "polite")
+                            }
+                            className="px-2.5 py-1 rounded-full text-[11px] bg-[#FDF2EA] text-[#D9824C] font-medium"
+                          >
+                            话术
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onReceiveProgress(t);
+                              flashIsland("sync", "已转入今日焦点", 1800);
+                            }}
+                            className="px-2.5 py-1 rounded-full text-[11px] bg-[#EEF6F2] text-[#5A8F7B] font-medium"
+                          >
+                            推进
+                          </button>
+                        </div>
+                      ) : (
+                        timeLabel && (
+                          <span className="tabular text-[11.5px] font-semibold px-2 py-0.5 rounded-full bg-[#EEF4FA] text-[#5B7FA6] shrink-0">
+                            {timeLabel}
+                          </span>
+                        )
+                      )}
                     </div>
                   );
                 })
               )}
             </div>
-          </section>
+          </>
+        )}
+      </div>
+
+      {/* Mobile Ping Sheet */}
+      {mobilePing && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMobilePing(null);
+          }}
+          className="fixed inset-0 z-50 bg-[#1F1D1A]/35 flex items-end p-3"
+        >
+          <div className="w-full rounded-[24px] bg-[#141417] text-white p-4 space-y-3 shadow-2xl">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[13px] font-medium">
+                微信催办话术 · {mobilePing.personName}
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    void openMobilePing(
+                      mobilePing.task,
+                      mobilePing.personName,
+                      "polite"
+                    )
+                  }
+                  className={`px-2 py-0.5 rounded-full text-[11px] ${
+                    mobilePing.tone === "polite"
+                      ? "bg-white text-[#141417] font-medium"
+                      : "bg-white/10 text-white/70"
+                  }`}
+                >
+                  礼貌温和
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void openMobilePing(
+                      mobilePing.task,
+                      mobilePing.personName,
+                      "direct"
+                    )
+                  }
+                  className={`px-2 py-0.5 rounded-full text-[11px] ${
+                    mobilePing.tone === "direct"
+                      ? "bg-white text-[#141417] font-medium"
+                      : "bg-white/10 text-white/70"
+                  }`}
+                >
+                  简洁直接
+                </button>
+              </div>
+            </div>
+            <div className="p-3 rounded-[14px] bg-white/[0.08] text-[13px] leading-relaxed min-h-[60px]">
+              {mobilePing.loading ? "Helium 起草中…" : mobilePing.draft}
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setMobilePing(null)}
+                className="px-3 py-1.5 rounded-full text-[12px] text-white/60"
+              >
+                关闭
+              </button>
+              <button
+                type="button"
+                disabled={mobilePing.loading || !mobilePing.draft}
+                onClick={() => {
+                  navigator.clipboard?.writeText(mobilePing.draft);
+                  onNotify("微信催办话术已复制");
+                  setMobilePing(null);
+                }}
+                className="px-4 py-1.5 rounded-full text-[12px] font-medium bg-white text-[#141417]"
+              >
+                一键复制
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
-      {/* Mobile Bottom 2-Tab Navigation */}
-      <nav
-        className="h-[50px] shrink-0 border-t grid grid-cols-2"
-        style={{
-          backgroundColor: "var(--bg-sidebar)",
-          borderColor: "var(--border-subtle)",
-        }}
-      >
+      {/* Bottom Dual Tab */}
+      <nav className="relative z-20 h-[60px] bg-white/95 border-t border-[rgba(31,29,26,0.06)] grid grid-cols-2 items-center shrink-0">
         <button
+          type="button"
           onClick={() => setTab("stream")}
-          className="flex items-center justify-center gap-1.5 text-[12.5px] font-medium border-r"
-          style={{
-            borderColor: "var(--border-subtle)",
-            color:
-              tab === "stream" ? "var(--text-primary)" : "var(--text-secondary)",
-            backgroundColor: tab === "stream" ? "var(--bg-active)" : "transparent",
-          }}
+          className="flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors"
+          style={{ color: tab === "stream" ? "#1F1D1A" : "#9E978E" }}
         >
-          <MessageSquare size={14} strokeWidth={1.5} />
+          <svg
+            width="17"
+            height="17"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M2.5 3.5h11v7.5h-6l-3 2.5V11h-2z" />
+          </svg>
           <span>速记流</span>
         </button>
         <button
-          onClick={() => setTab("today")}
-          className="flex items-center justify-center gap-1.5 text-[12.5px] font-medium"
-          style={{
-            color:
-              tab === "today" ? "var(--text-primary)" : "var(--text-secondary)",
-            backgroundColor: tab === "today" ? "var(--bg-active)" : "transparent",
-          }}
+          type="button"
+          onClick={() => setTab("board")}
+          className="flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors"
+          style={{ color: tab === "board" ? "#1F1D1A" : "#9E978E" }}
         >
-          <Clock size={14} strokeWidth={1.5} />
-          <span>今日与催办</span>
+          <svg
+            width="17"
+            height="17"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <rect x="2.5" y="2.5" width="11" height="11" rx="2" />
+            <line x1="2.5" y1="6.5" x2="13.5" y2="6.5" />
+          </svg>
+          <span>看板</span>
         </button>
       </nav>
     </div>

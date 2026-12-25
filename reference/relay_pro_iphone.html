@@ -1,0 +1,1883 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-light="morning">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Relay · 晨光手账 Pro（iPhone 灵动岛旗舰版）</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    /* ==================== 1. 晨光手账 Pro · 暖瓷纸张与自然天光系统 ==================== */
+    :root {
+      --bg-canvas: #FAF8F4;
+      --bg-card: #FFFFFF;
+      --bg-card-soft: #F6F3ED;
+      --border-warm: rgba(31, 29, 26, 0.06);
+      --border-warm-strong: rgba(31, 29, 26, 0.12);
+
+      --text-primary: #1F1D1A;
+      --text-secondary: #68625B;
+      --text-muted: #9E978E;
+
+      /* 莫兰迪自然色系 */
+      --morandi-sage: #5A8F7B;
+      --morandi-sage-bg: #EEF6F2;
+      --morandi-apricot: #D9824C;
+      --morandi-apricot-bg: #FDF2EA;
+      --morandi-blue: #5B7FA6;
+      --morandi-blue-bg: #EEF4FA;
+      --morandi-lavender: #8B7AA8;
+      --morandi-lavender-bg: #F4F0F9;
+      --morandi-terra: #C65D4B;
+      --morandi-terra-bg: #FCEEEB;
+
+      /* 苹果式多层弥散阴影 */
+      --shadow-card: 0 1px 2px rgba(28, 25, 23, 0.025), 0 8px 24px -4px rgba(28, 25, 23, 0.045);
+      --shadow-card-hover: 0 4px 10px rgba(28, 25, 23, 0.04), 0 18px 38px -6px rgba(28, 25, 23, 0.085);
+
+      /* 默认天光：晨曦（暖杏淡金） */
+      --ambient-1: rgba(246, 188, 134, 0.30);
+      --ambient-2: rgba(252, 224, 182, 0.24);
+      --mood-accent: #D9824C;
+      --mood-accent-soft: #FDF2EA;
+
+      /* 灵动岛弹簧曲线 */
+      --spring: cubic-bezier(0.32, 1.38, 0.56, 1);
+      --smooth: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* 午后（晴空浅蓝） */
+    [data-light="afternoon"] {
+      --ambient-1: rgba(148, 196, 238, 0.28);
+      --ambient-2: rgba(198, 226, 248, 0.22);
+      --mood-accent: #5B7FA6;
+      --mood-accent-soft: #EEF4FA;
+    }
+
+    /* 傍晚（微紫晚霞） */
+    [data-light="evening"] {
+      --ambient-1: rgba(188, 162, 226, 0.28);
+      --ambient-2: rgba(236, 190, 184, 0.22);
+      --mood-accent: #8B7AA8;
+      --mood-accent-soft: #F4F0F9;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background-color: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Inter", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .font-serif-journal {
+      font-family: "Noto Serif SC", "Songti SC", "STSong", "Georgia", "Times New Roman", serif;
+    }
+
+    .tabular { font-variant-numeric: tabular-nums; }
+
+    /* 有机纸张微纹理层 */
+    .paper-grain {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 1;
+      opacity: 0.032;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    }
+
+    /* 自然天光顶光层 */
+    .ambient-sunlight {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      background:
+        radial-gradient(ellipse 75% 44% at 18% -6%, var(--ambient-1), transparent 72%),
+        radial-gradient(ellipse 62% 38% at 84% -4%, var(--ambient-2), transparent 68%);
+      transition: background 0.9s var(--smooth);
+    }
+
+    /* 鹅卵石温润白卡 */
+    .pebble-card {
+      background: var(--bg-card);
+      border-radius: 22px;
+      border: 1px solid var(--border-warm);
+      box-shadow: var(--shadow-card);
+      transition: transform 0.28s var(--smooth), box-shadow 0.28s var(--smooth), border-color 0.28s ease;
+    }
+
+    .pebble-card-hover:hover {
+      transform: translateY(-2.5px);
+      box-shadow: var(--shadow-card-hover);
+      border-color: var(--border-warm-strong);
+    }
+
+    /* 暖光高亮脉冲反馈 */
+    @keyframes warmRipple {
+      0%   { box-shadow: 0 0 0 0 rgba(217, 130, 76, 0.36), var(--shadow-card); }
+      50%  { box-shadow: 0 0 0 7px rgba(217, 130, 76, 0.14), var(--shadow-card-hover); }
+      100% { box-shadow: 0 0 0 0 rgba(217, 130, 76, 0), var(--shadow-card); }
+    }
+    .flash-warm {
+      animation: warmRipple 1.15s var(--smooth);
+    }
+
+    /* 质感弹性复选框 */
+    .tactile-check {
+      appearance: none;
+      -webkit-appearance: none;
+      width: 21px;
+      height: 21px;
+      border-radius: 9999px;
+      border: 1.5px solid #D4CEC6;
+      background: #FFFFFF;
+      cursor: pointer;
+      display: inline-grid;
+      place-content: center;
+      flex-shrink: 0;
+      transition: all 0.26s var(--spring);
+    }
+    .tactile-check:hover {
+      border-color: var(--morandi-sage);
+      transform: scale(1.07);
+    }
+    .tactile-check:checked {
+      background-color: var(--morandi-sage);
+      border-color: var(--morandi-sage);
+      transform: scale(1.08);
+      box-shadow: 0 0 0 4px rgba(90, 143, 123, 0.16);
+    }
+    .tactile-check::after {
+      content: "";
+      width: 9px;
+      height: 5px;
+      border-left: 1.8px solid #FFFFFF;
+      border-bottom: 1.8px solid #FFFFFF;
+      transform: rotate(-45deg) scale(0);
+      margin-top: -2px;
+      transition: transform 0.24s var(--spring);
+    }
+    .tactile-check:checked::after {
+      transform: rotate(-45deg) scale(1);
+    }
+
+    /* 勾选淡金/鼠尾草微光粒绽放 */
+    .sparkle-dot {
+      position: fixed;
+      width: 5px;
+      height: 5px;
+      border-radius: 9999px;
+      pointer-events: none;
+      z-index: 999;
+      animation: sparkleOut 0.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    @keyframes sparkleOut {
+      0%   { transform: translate(0, 0) scale(1); opacity: 1; }
+      100% { transform: translate(var(--dx), var(--dy)) scale(0.1); opacity: 0; }
+    }
+
+    /* 进度环弹性过渡 */
+    .ring-spring {
+      transition: stroke-dashoffset 0.72s cubic-bezier(0.34, 1.38, 0.64, 1);
+    }
+
+    /* 右侧毛玻璃抽屉 */
+    .drawer-backdrop {
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.28s ease;
+    }
+    .drawer-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .drawer-panel {
+      background: rgba(255, 255, 255, 0.90);
+      backdrop-filter: blur(26px);
+      -webkit-backdrop-filter: blur(26px);
+      border-left: 1px solid rgba(31, 29, 26, 0.07);
+      box-shadow: -20px 0 56px rgba(31, 29, 26, 0.09);
+      transform: translateX(100%);
+      transition: transform 0.38s var(--smooth);
+    }
+    .drawer-backdrop.open .drawer-panel {
+      transform: translateX(0);
+    }
+
+    /* ==================== 2. iPhone 黑曜石灵动岛系统 ==================== */
+    .di-wrapper {
+      position: fixed;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 45;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      gap: 10px;
+      max-width: calc(100vw - 24px);
+      pointer-events: none;
+    }
+
+    .di-main {
+      pointer-events: auto;
+      position: relative;
+      background: #141417;
+      color: #F5F5F7;
+      border-radius: 9999px;
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.16),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.04),
+        0 18px 44px -8px rgba(15, 14, 12, 0.36),
+        0 4px 14px rgba(15, 14, 12, 0.18);
+      transition:
+        width 0.48s var(--spring),
+        border-radius 0.44s var(--spring),
+        transform 0.32s var(--spring),
+        box-shadow 0.32s ease;
+      overflow: hidden;
+    }
+
+    /* 7 态尺寸定义 */
+    .di-main[data-state="compact"]       { width: 376px; max-width: calc(100vw - 84px); border-radius: 9999px; }
+    .di-main[data-state="composer"]      { width: 620px; max-width: calc(100vw - 24px); border-radius: 28px; }
+    .di-main[data-state="voice"]         { width: 460px; max-width: calc(100vw - 24px); border-radius: 9999px; }
+    .di-main[data-state="thinking"]      { width: 330px; max-width: calc(100vw - 24px); border-radius: 9999px; }
+    .di-main[data-state="result"]        { width: 490px; max-width: calc(100vw - 24px); border-radius: 9999px; }
+    .di-main[data-state="clarify"]       { width: 520px; max-width: calc(100vw - 24px); border-radius: 26px; }
+    .di-main[data-state="ping"]          { width: 540px; max-width: calc(100vw - 24px); border-radius: 26px; }
+
+    .di-main[data-state="compact"]:hover {
+      transform: scale(1.018);
+    }
+
+    /* 副岛：独立圆形语音麦克风 */
+    .di-detached {
+      pointer-events: auto;
+      width: 48px;
+      height: 48px;
+      border-radius: 9999px;
+      background: #141417;
+      color: #F5F5F7;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.16),
+        0 14px 32px -6px rgba(15, 14, 12, 0.34);
+      cursor: pointer;
+      flex-shrink: 0;
+      transition:
+        transform 0.42s var(--spring),
+        opacity 0.26s ease,
+        width 0.38s var(--spring),
+        margin 0.38s var(--spring);
+    }
+    .di-detached:hover {
+      transform: scale(1.09) translateX(-2px);
+    }
+    .di-detached.merged {
+      width: 0;
+      margin-left: -10px;
+      opacity: 0;
+      transform: scale(0.4) translateX(-24px);
+      pointer-events: none;
+    }
+
+    /* Gemini 呼吸微光球 */
+    .gemini-orb {
+      width: 14px;
+      height: 14px;
+      border-radius: 9999px;
+      background: conic-gradient(from 0deg, #60A5FA, #C084FC, #F59E0B, #34D399, #60A5FA);
+      box-shadow: 0 0 10px rgba(168, 85, 247, 0.55);
+      animation: orbSpin 4.5s linear infinite;
+      flex-shrink: 0;
+    }
+    @keyframes orbSpin {
+      to { transform: rotate(360deg); }
+    }
+
+    /* Helium 思考流光边框 */
+    .di-thinking-ring {
+      position: relative;
+      padding: 2px;
+      border-radius: 9999px;
+      overflow: hidden;
+    }
+    .di-thinking-ring::before {
+      content: "";
+      position: absolute;
+      inset: -120%;
+      background: conic-gradient(from 0deg, #38BDF8, #818CF8, #E879F9, #FBBF24, #34D399, #38BDF8);
+      animation: orbSpin 2.2s linear infinite;
+    }
+    .di-thinking-inner {
+      position: relative;
+      z-index: 1;
+      background: #141417;
+      border-radius: 9999px;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* 9 根实时声波条 */
+    .wave-bar {
+      width: 3px;
+      border-radius: 99px;
+      animation: wavePulse 0.85s ease-in-out infinite alternate;
+    }
+    @keyframes wavePulse {
+      0%   { height: 5px; opacity: 0.55; }
+      100% { height: var(--h, 22px); opacity: 1; }
+    }
+
+    /* 手机端顶部真机灵动岛 */
+    .phone-di {
+      background: #0A0A0C;
+      color: #FFFFFF;
+      border-radius: 9999px;
+      transition: all 0.42s var(--spring);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+    }
+
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(31, 29, 26, 0.12); border-radius: 99px; }
+  </style>
+</head>
+<body class="relative overflow-x-hidden pb-36">
+
+  <!-- 背景自然天光 + 纸张纹理 -->
+  <div class="ambient-sunlight"></div>
+  <div class="paper-grain"></div>
+
+  <!-- ==================== 顶部工具栏 ==================== -->
+  <header class="sticky top-0 z-30 border-b border-[rgba(31,29,26,0.05)] bg-[#FAF8F4]/78 backdrop-blur-xl">
+    <div class="max-w-[1160px] mx-auto px-5 sm:px-8 h-[64px] flex items-center justify-between gap-3">
+      <!-- Logo + 视图切换胶囊 -->
+      <div class="flex items-center gap-5 min-w-0">
+        <button onclick="setView('overview')" class="flex items-center gap-2.5 shrink-0 group">
+          <div class="w-8 h-8 rounded-[10px] bg-[#1F1D1A] text-[#FAF8F4] flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+              <circle cx="8" cy="8" r="4.2"/>
+              <path d="M8 1.8v1.8M8 12.4v1.8M1.8 8h1.8M12.4 8h1.8"/>
+            </svg>
+          </div>
+          <div class="flex items-baseline gap-1.5">
+            <span class="font-serif-journal font-semibold text-[16px] tracking-tight text-[#1F1D1A]">Relay</span>
+            <span class="text-[11.5px] text-[#9E978E] hidden sm:inline">晨光手账 Pro</span>
+          </div>
+        </button>
+
+        <nav id="top-nav" class="hidden md:flex items-center p-1 rounded-full bg-white/80 border border-[rgba(31,29,26,0.06)] shadow-2xs"></nav>
+      </div>
+
+      <!-- 右侧控制区 -->
+      <div class="flex items-center gap-2 shrink-0">
+        <!-- 3 档自然天光切换 -->
+        <div id="light-switcher" class="hidden lg:flex items-center p-0.5 rounded-full bg-white/80 border border-[rgba(31,29,26,0.06)] text-[12px]">
+          <button onclick="setLightMood('morning')" data-mood="morning" class="px-2.5 py-1 rounded-full transition-all">晨曦</button>
+          <button onclick="setLightMood('afternoon')" data-mood="afternoon" class="px-2.5 py-1 rounded-full transition-all">午后</button>
+          <button onclick="setLightMood('evening')" data-mood="evening" class="px-2.5 py-1 rounded-full transition-all">傍晚</button>
+        </div>
+
+        <!-- 专注开关 [ 全局总览 | 仅看今日 ] -->
+        <div id="focus-toggle-wrap" class="flex items-center p-0.5 rounded-full bg-[#EFECE5] text-[12px]">
+          <button id="btn-mode-all" onclick="setOverviewMode('all')" class="px-2.5 sm:px-3 py-1 rounded-full transition-all">全局总览</button>
+          <button id="btn-mode-today" onclick="setOverviewMode('today')" class="px-2.5 sm:px-3 py-1 rounded-full transition-all">仅看今日 <span class="tabular text-[10px] opacity-55 hidden sm:inline">F</span></button>
+        </div>
+
+        <!-- 周报沉淀 -->
+        <button onclick="openWeeklyModal()" class="h-[34px] px-3 rounded-full bg-white/85 hover:bg-white border border-[rgba(31,29,26,0.07)] text-[12px] font-medium text-[#4E4A45] hover:text-[#1F1D1A] flex items-center gap-1.5 transition-all">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3.5 2h6.5l2.5 2.5V14H3.5V2z"/>
+            <line x1="5.5" y1="8" x2="10.5" y2="8"/>
+            <line x1="5.5" y1="11" x2="8.5" y2="11"/>
+          </svg>
+          <span class="hidden sm:inline">周报沉淀</span>
+        </button>
+
+        <!-- 手机副驾 -->
+        <button onclick="openMobileModal()" class="h-[34px] px-3 rounded-full bg-[#1F1D1A] hover:bg-[#33302B] text-[12px] font-medium text-[#FAF8F4] flex items-center gap-1.5 transition-all shadow-xs">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="1.5" width="8" height="13" rx="1.6"/>
+            <line x1="7" y1="12" x2="9" y2="12"/>
+          </svg>
+          <span class="hidden sm:inline">手机副驾</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 移动端视图导航 -->
+    <div id="mobile-nav" class="md:hidden px-5 pb-2.5 flex items-center gap-1.5 overflow-x-auto"></div>
+  </header>
+
+  <!-- ==================== 主内容容器 ==================== -->
+  <main id="app-root" class="relative z-10 max-w-[1160px] mx-auto px-5 sm:px-8 pt-8 sm:pt-10"></main>
+
+  <!-- ==================== 右侧毛玻璃手账抽屉 ==================== -->
+  <div id="matter-drawer-backdrop" class="drawer-backdrop fixed inset-0 z-40 bg-[#1F1D1A]/15" onclick="closeDrawerOnBackdrop(event)">
+    <aside class="drawer-panel fixed top-0 right-0 h-full w-full max-w-[470px] flex flex-col">
+      <div id="matter-drawer-content" class="flex-1 flex flex-col min-h-0"></div>
+    </aside>
+  </div>
+
+  <!-- ==================== SOP 模板抽离弹窗 ==================== -->
+  <div id="sop-modal" class="hidden fixed inset-0 z-50 bg-[#1F1D1A]/20 backdrop-blur-[2px] flex items-center justify-center p-4" onclick="closeOnBackdrop(event, 'sop-modal')">
+    <div class="w-full max-w-[480px] bg-white rounded-[24px] border border-[rgba(31,29,26,0.07)] shadow-2xl overflow-hidden">
+      <div class="px-6 py-4 border-b border-[rgba(31,29,26,0.06)] flex items-center justify-between">
+        <h3 id="sop-title" class="font-serif-journal text-[16px] font-semibold text-[#1F1D1A]">SOP 模板抽离</h3>
+        <button onclick="closeModal('sop-modal')" class="text-[#9E978E] hover:text-[#1F1D1A] text-[13px]">关闭</button>
+      </div>
+      <div id="sop-body" class="p-6 space-y-4"></div>
+    </div>
+  </div>
+
+  <!-- ==================== 周报沉淀弹窗 (Gemini 4 Neon) ==================== -->
+  <div id="weekly-modal" class="hidden fixed inset-0 z-50 bg-[#1F1D1A]/20 backdrop-blur-[2px] flex items-center justify-center p-4" onclick="closeOnBackdrop(event, 'weekly-modal')">
+    <div class="w-full max-w-[650px] max-h-[85vh] bg-white rounded-[24px] border border-[rgba(31,29,26,0.07)] shadow-2xl flex flex-col overflow-hidden">
+      <div class="px-6 py-4 border-b border-[rgba(31,29,26,0.06)] flex items-center justify-between shrink-0">
+        <div>
+          <h3 class="font-serif-journal text-[17px] font-semibold text-[#1F1D1A]">周报沉淀 · Weekly Review</h3>
+          <p class="text-[12px] text-[#9E978E] mt-0.5">Gemini 4 Neon · 2026.12.16 - 12.25 · 严格剔除已取消项</p>
+        </div>
+        <button onclick="closeModal('weekly-modal')" class="text-[#9E978E] hover:text-[#1F1D1A] text-[13px] px-2.5 py-1 rounded-full hover:bg-[#FAF8F4]">关闭</button>
+      </div>
+      <div id="weekly-body" class="p-6 overflow-y-auto space-y-4"></div>
+    </div>
+  </div>
+
+  <!-- ==================== 手机副驾预览（自带真机顶部灵动岛） ==================== -->
+  <div id="mobile-modal" class="hidden fixed inset-0 z-50 bg-[#1F1D1A]/35 backdrop-blur-sm flex items-center justify-center p-4" onclick="closeOnBackdrop(event, 'mobile-modal')">
+    <div class="flex flex-col items-center">
+      <div class="mb-3 flex items-center gap-3 px-4 py-1.5 rounded-full bg-white/95 shadow-md text-[12px] text-[#4E4A45]">
+        <span class="flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-[#5A8F7B]"></span>
+          <span class="font-medium">手机副驾 · 顶部灵动岛与桌面端实时互通</span>
+        </span>
+        <button onclick="closeModal('mobile-modal')" class="text-[#9E978E] hover:text-[#1F1D1A] pl-2 border-l border-[#E8E3DC]">关闭</button>
+      </div>
+
+      <!-- iPhone 外框 -->
+      <div class="w-[380px] max-w-[92vw] h-[730px] max-h-[82vh] rounded-[44px] bg-[#FAF8F4] border-[8px] border-[#181715] shadow-2xl overflow-hidden flex flex-col relative">
+        <!-- 顶部状态栏 + 真实可形变顶部灵动岛 -->
+        <div class="pt-3 pb-2.5 px-5 bg-[#FAF8F4]/90 backdrop-blur-md flex items-center justify-between relative z-20 min-h-[52px]">
+          <span class="tabular text-[12px] font-semibold text-[#1F1D1A]">12:15</span>
+
+          <!-- 真机顶部灵动岛 -->
+          <div id="phone-top-island" class="phone-di absolute left-1/2 -translate-x-1/2 top-2.5 flex items-center justify-center overflow-hidden" style="width: 112px; height: 30px;">
+            <!-- 动态渲染 -->
+          </div>
+
+          <span class="tabular text-[11px] font-medium text-[#68625B]">5G</span>
+        </div>
+
+        <!-- 手机主内容 -->
+        <div id="mobile-body" class="flex-1 min-h-0 flex flex-col overflow-hidden"></div>
+
+        <!-- 手机底部双 Tab -->
+        <div class="h-[58px] bg-white/95 border-t border-[rgba(31,29,26,0.06)] grid grid-cols-2 items-center shrink-0">
+          <button id="mob-tab-stream" onclick="setMobileTab('stream')" class="flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors">
+            <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M2.5 3.5h11v7.5h-6l-3 2.5V11h-2z"/>
+            </svg>
+            <span>速记流</span>
+          </button>
+          <button id="mob-tab-board" onclick="setMobileTab('board')" class="flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors">
+            <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2.5" y="2.5" width="11" height="11" rx="2"/>
+              <line x1="2.5" y1="6.5" x2="13.5" y2="6.5"/>
+            </svg>
+            <span>今日与催办</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 底部黑曜石 iPhone 灵动岛系统 ==================== -->
+  <div class="di-wrapper" id="di-wrapper">
+    <!-- 主岛 -->
+    <div id="di-main" class="di-main" data-state="compact"></div>
+
+    <!-- 分离态右侧独立圆形语音副岛 -->
+    <button id="di-detached" class="di-detached" onclick="startVoiceCapture()" title="语音速记">
+      <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="5.8" y="1.8" width="4.4" height="7.4" rx="2.2"/>
+        <path d="M3.5 7.5a4.5 4.5 0 0 0 9 0"/>
+        <line x1="8" y1="12" x2="8" y2="14.5"/>
+      </svg>
+    </button>
+  </div>
+
+  <!-- 右上角轻提示 -->
+  <div id="mini-toast" class="hidden fixed top-20 right-6 z-[70] px-4 py-2 rounded-full bg-[#1F1D1A] text-[#FAF8F4] text-[12px] shadow-xl"></div>
+
+  <script>
+    // ==================== 1. 业务状态与真实工作数据 ====================
+    let uidCounter = 1000;
+    const genId = (p) => `${p}_${++uidCounter}`;
+
+    const MORANDI = {
+      sage:     { color: '#5A8F7B', bg: '#EEF6F2' },
+      apricot:  { color: '#D9824C', bg: '#FDF2EA' },
+      blue:     { color: '#5B7FA6', bg: '#EEF4FA' },
+      lavender: { color: '#8B7AA8', bg: '#F4F0F9' },
+      terra:    { color: '#C65D4B', bg: '#FCEEEB' }
+    };
+
+    const LIGHT_META = {
+      morning:   { greeting: '早安，周五', label: '晨曦' },
+      afternoon: { greeting: '午安，周五', label: '午后' },
+      evening:   { greeting: '傍晚好，周五', label: '傍晚' }
+    };
+
+    const state = {
+      lightMood: 'morning',
+      view: 'overview',          // 'overview' | 'waiting' | 'people'
+      overviewMode: 'all',       // 'all' | 'today'
+      matterFilter: 'all',       // 'all' | 'overdue'
+      waitingFilter: 'all',      // 'all' | 'external' | 'approval'
+      openDrawerMatterId: null,
+      mobileTab: 'stream',
+      mobileBoardFilter: 'today',
+      phoneIslandMode: 'idle',   // 'idle' | 'voice' | 'sync'
+
+      // 灵动岛状态机 (7 态: compact | composer | voice | thinking | result | clarify | ping)
+      island: {
+        mode: 'compact',
+        tickerIdx: 0,
+        voiceText: '',
+        resultSummary: '',
+        undoSeconds: 10,
+        clarifyCandidates: [],
+        pingTaskId: null,
+        pingTone: 'polite',      // 'polite' | 'direct'
+        pingStreamedText: ''
+      },
+
+      undoStack: [],
+      timers: {
+        ticker: null,
+        undo: null,
+        voice: null,
+        ping: null,
+        phoneIsland: null
+      },
+
+      matters: [
+        { id: 'm_lecture',   name: '党员公开课',         theme: 'blue' },
+        { id: 'm_election',  name: '党员大会换届选举',   theme: 'sage' },
+        { id: 'm_old1216',   name: '1216 滞留旧账',      theme: 'apricot' },
+        { id: 'm_calls',     name: '电话盲盒',           theme: 'lavender' },
+        { id: 'm_community', name: '社区联欢会赞助',     theme: 'terra' }
+      ],
+
+      people: [
+        { name: '郭老师',   initial: '郭', theme: 'blue',     aliases: ['郭主任', '老郭'], role: '公开课嘉宾对接' },
+        { name: '财务',     initial: '财', theme: 'sage',     aliases: ['财务部'],         role: '打款与发票流程' },
+        { name: '许高伟',   initial: '许', theme: 'apricot',  aliases: [],                 role: '电话盲盒对接' },
+        { name: '审批部门', initial: '审', theme: 'lavender', aliases: ['法务/印章'],      role: '演讲协议盖章审批' },
+        { name: '一鑫+靖峰', initial: '一', theme: 'sage',     aliases: ['影视播控'],       role: '现场播控团队' },
+        { name: '李清保',   initial: '李', theme: 'blue',     aliases: [],                 role: '电话盲盒对接' }
+      ],
+
+      tasks: [
+        // --- 今日闭环基底（2 已完成 + 3 待推进 => 2/5） ---
+        { id: 't_li',      matterId: 'm_calls',   title: '给李清保打电话', status: 'todo', isToday: true, dueTime: '16:00', dueDay: '今日', countdown: '3h 45m', overdueDays: 0, person: '李清保' },
+        { id: 't_ppt',     matterId: 'm_lecture', title: '党员大会PPT', status: 'todo', isToday: true, dueTime: null, dueDay: null, overdueDays: 1, person: null },
+        { id: 't_survey',  matterId: 'm_old1216', title: '发放品牌调研问卷', status: 'todo', isToday: true, dueTime: null, dueDay: null, overdueDays: 5, person: null },
+        { id: 't_done_1',  matterId: 'm_old1216', title: '生育津贴', status: 'done', isToday: true, dueTime: null, dueDay: null, overdueDays: 0, person: null },
+        { id: 't_done_2',  matterId: 'm_lecture', title: '演讲协议确认', status: 'done', isToday: true, dueTime: null, dueDay: null, overdueDays: 0, person: null },
+
+        // --- 用于触发「PPT搞定了」歧义轻确认的第二个 PPT 任务 ---
+        { id: 't_ppt_year', matterId: 'm_old1216', title: '年终总结PPT', status: 'todo', isToday: false, dueTime: null, dueDay: null, overdueDays: 2, person: null },
+
+        // --- 等待与轻催办 ---
+        { id: 't_stamp',   matterId: 'm_old1216', title: '演讲协议盖章审批', status: 'waiting', waitingType: 'approval', waitingDays: 5, overdueDays: 5, person: '审批部门' },
+        { id: 't_pay',     matterId: 'm_old1216', title: '打款立项', status: 'waiting', waitingType: 'approval', waitingDays: 4, overdueDays: 4, person: '财务' },
+        { id: 't_guo',     matterId: 'm_lecture', title: '跟郭老师确认：接待是否需要跟进', status: 'waiting', waitingType: 'external', waitingDays: 3, overdueDays: 0, person: '郭老师' },
+        { id: 't_xu',      matterId: 'm_calls',   title: '许高伟：已添加微信待约时间', status: 'waiting', waitingType: 'external', waitingDays: 2, overdueDays: 0, person: '许高伟' },
+        { id: 't_yixin',   matterId: 'm_lecture', title: '对接影视播控：一鑫+靖峰', status: 'waiting', waitingType: 'external', waitingDays: 1, overdueDays: 0, person: '一鑫+靖峰' },
+
+        // --- 党员公开课其余子任务 ---
+        { id: 't_l1', matterId: 'm_lecture', title: '党课教授横版介绍', status: 'todo', isToday: false, overdueDays: 2, person: null },
+        { id: 't_l2', matterId: 'm_lecture', title: '确认参会名单', status: 'todo', isToday: false, overdueDays: 2, person: null },
+        { id: 't_l3', matterId: 'm_lecture', title: '签到名单与现场主持人', status: 'todo', isToday: false, overdueDays: 1, person: null },
+        { id: 't_ld1', matterId: 'm_lecture', title: '党员海报信息发布', status: 'done', isToday: false, overdueDays: 0, person: null },
+
+        // --- 党员大会换届选举 ---
+        { id: 't_e1', matterId: 'm_election', title: '签到表', status: 'todo', isToday: false, overdueDays: 1, person: null },
+        { id: 't_e2', matterId: 'm_election', title: '投票等环节拍照', status: 'todo', isToday: false, overdueDays: 0, person: null },
+        { id: 't_e3', matterId: 'm_election', title: '留存备案', status: 'todo', isToday: false, overdueDays: 0, person: null },
+
+        // --- 1216 滞留旧账其余子任务 ---
+        { id: 't_invoice', matterId: 'm_old1216', title: '开发票', status: 'todo', isToday: false, overdueDays: 5, person: '财务' },
+        { id: 't_rec',     matterId: 'm_old1216', title: '安排接待', status: 'todo', isToday: false, overdueDays: 4, person: null },
+        { id: 't_od1',     matterId: 'm_old1216', title: '更新乡党群办信息', status: 'done', isToday: false, overdueDays: 0, person: null },
+
+        // --- 社区联欢会赞助 ---
+        { id: 't_comm', matterId: 'm_community', title: '社区的联欢会赞助方案对接', status: 'todo', isToday: false, overdueDays: 2, person: null }
+      ],
+
+      contextLogs: [
+        { id: 'l1', time: '今天 10:20', matterId: 'm_calls',   person: '李清保', text: '与李清保敲定今天下午 16:00 电话沟通。' },
+        { id: 'l2', time: '昨天 17:15', matterId: 'm_lecture', person: '郭老师', text: '已发微信询问郭老师公开课接待是否需要跟进，等待回复。' },
+        { id: 'l3', time: '昨天 14:30', matterId: 'm_old1216', person: '财务',   text: '打款立项与演讲协议盖章审批已提交流程。' },
+        { id: 'l4', time: '12/22 11:00', matterId: 'm_calls',  person: '许高伟', text: '已添加许高伟微信，等待对方反馈可通话时间。' }
+      ],
+
+      mobileMessages: [
+        { id: 'mm1', role: 'user',  time: '10:20', text: '李清保约到今天下午4点电话' },
+        { id: 'mm2', role: 'agent', time: '10:20', text: '已设为今日日程 16:00 · 给李清保打电话' }
+      ]
+    };
+
+    // ==================== 2. 通用工具、微光粒与撤销快照 ====================
+    const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const getMatter = (id) => state.matters.find(m => m.id === id) || state.matters[0];
+    const getPerson = (name) => state.people.find(p => p.name === name) || { name: name || '相关方', initial: (name || '协')[0], theme: 'blue', aliases: [], role: '外部协作' };
+    const nowTime = () => {
+      const d = new Date();
+      return `今天 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    };
+
+    function getTodayStats() {
+      const todayTasks = state.tasks.filter(t => t.isToday && t.status !== 'archived');
+      const done = todayTasks.filter(t => t.status === 'done').length;
+      return { todayTasks, done, total: todayTasks.length };
+    }
+
+    function burstSparkles(evt) {
+      if (!evt || !evt.clientX) return;
+      const colors = ['#5A8F7B', '#D9824C', '#E6B86A', '#8AB49F'];
+      for (let i = 0; i < 8; i++) {
+        const dot = document.createElement('span');
+        dot.className = 'sparkle-dot';
+        const angle = (Math.PI * 2 * i) / 8 + (Math.random() - 0.5) * 0.35;
+        const dist = 18 + Math.random() * 18;
+        dot.style.left = `${evt.clientX}px`;
+        dot.style.top = `${evt.clientY}px`;
+        dot.style.backgroundColor = colors[i % colors.length];
+        dot.style.setProperty('--dx', `${Math.cos(angle) * dist}px`);
+        dot.style.setProperty('--dy', `${Math.sin(angle) * dist}px`);
+        document.body.appendChild(dot);
+        setTimeout(() => dot.remove(), 680);
+      }
+    }
+
+    function saveSnapshot() {
+      state.undoStack.push(JSON.parse(JSON.stringify({
+        tasks: state.tasks,
+        contextLogs: state.contextLogs,
+        mobileMessages: state.mobileMessages
+      })));
+      if (state.undoStack.length > 20) state.undoStack.shift();
+    }
+
+    function undoLastAction() {
+      if (!state.undoStack.length) return;
+      const snap = state.undoStack.pop();
+      state.tasks = snap.tasks;
+      state.contextLogs = snap.contextLogs;
+      state.mobileMessages = snap.mobileMessages;
+      clearInterval(state.timers.undo);
+      setIslandState('compact');
+      renderAll();
+      showMiniToast('已完整回滚上次变更');
+    }
+
+    let miniToastTimer = null;
+    function showMiniToast(msg) {
+      const el = document.getElementById('mini-toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(miniToastTimer);
+      miniToastTimer = setTimeout(() => el.classList.add('hidden'), 1900);
+    }
+
+    function flashCard(domId) {
+      setTimeout(() => {
+        const el = document.getElementById(domId);
+        if (!el) return;
+        el.classList.remove('flash-warm');
+        void el.offsetWidth;
+        el.classList.add('flash-warm');
+      }, 60);
+    }
+
+    // ==================== 3. 主界面渲染 ====================
+    function renderAll() {
+      renderHeader();
+      renderMain();
+      renderDynamicIsland();
+      if (state.openDrawerMatterId) renderDrawerContent(state.openDrawerMatterId);
+      if (!document.getElementById('mobile-modal').classList.contains('hidden')) renderMobileBody();
+    }
+
+    function renderHeader() {
+      const waitingCount = state.tasks.filter(t => t.status === 'waiting').length;
+      const navItems = [
+        { id: 'overview', label: '全局总览' },
+        { id: 'waiting',  label: '等待雷达', badge: waitingCount },
+        { id: 'people',   label: '协作人' }
+      ];
+
+      const html = navItems.map(it => {
+        const active = state.view === it.id;
+        return `
+          <button onclick="setView('${it.id}')" class="px-3.5 py-1.5 rounded-full text-[12.5px] transition-all flex items-center gap-1.5 shrink-0 ${
+            active ? 'bg-[#1F1D1A] text-[#FAF8F4] font-medium' : 'text-[#68625B] hover:text-[#1F1D1A] hover:bg-[#FAF8F4]'
+          }">
+            <span>${it.label}</span>
+            ${it.badge ? `<span class="tabular text-[11px] px-1.5 rounded-full ${active ? 'bg-white/20 text-white' : 'bg-[#FDF2EA] text-[#D9824C] font-semibold'}">${it.badge}</span>` : ''}
+          </button>
+        `;
+      }).join('');
+
+      document.getElementById('top-nav').innerHTML = html;
+      document.getElementById('mobile-nav').innerHTML = html;
+
+      document.querySelectorAll('#light-switcher button').forEach(btn => {
+        const active = btn.dataset.mood === state.lightMood;
+        btn.className = `px-2.5 py-1 rounded-full transition-all ${active ? 'bg-[#FAF8F4] text-[#1F1D1A] font-semibold shadow-2xs' : 'text-[#9E978E] hover:text-[#1F1D1A]'}`;
+      });
+
+      document.getElementById('focus-toggle-wrap').classList.toggle('hidden', state.view !== 'overview');
+      const isToday = state.overviewMode === 'today';
+      document.getElementById('btn-mode-all').className = `px-2.5 sm:px-3 py-1 rounded-full transition-all ${!isToday ? 'bg-white text-[#1F1D1A] font-semibold shadow-2xs' : 'text-[#68625B]'}`;
+      document.getElementById('btn-mode-today').className = `px-2.5 sm:px-3 py-1 rounded-full transition-all ${isToday ? 'bg-white text-[#1F1D1A] font-semibold shadow-2xs' : 'text-[#68625B]'}`;
+    }
+
+    function renderMain() {
+      const root = document.getElementById('app-root');
+      if (state.view === 'overview') root.innerHTML = renderOverview();
+      else if (state.view === 'waiting') root.innerHTML = renderWaitingView();
+      else if (state.view === 'people') root.innerHTML = renderPeopleView();
+    }
+
+    function renderOverview() {
+      const { todayTasks, done, total } = getTodayStats();
+      const ratio = total > 0 ? done / total : 1;
+      const circ = 2 * Math.PI * 26;
+      const offset = circ * (1 - ratio);
+
+      const allWaiting = state.tasks.filter(t => t.status === 'waiting').sort((a, b) => b.waitingDays - a.waitingDays);
+      const urgentWaitingCount = allWaiting.filter(t => t.waitingDays >= 4).length;
+      const scheduled = todayTasks.filter(t => t.dueTime && t.status !== 'done');
+      const isTodayOnly = state.overviewMode === 'today';
+
+      const visibleMatters = state.matters.filter(m => {
+        if (state.matterFilter === 'all') return true;
+        return state.tasks.some(t => t.matterId === m.id && t.status !== 'done' && t.status !== 'archived' && (t.overdueDays >= 3 || t.waitingDays >= 3));
+      });
+
+      const briefText = scheduled.length
+        ? `下午 ${scheduled[0].dueTime} 有「${scheduled[0].title}」，另有 <span class="text-[#1F1D1A] font-semibold tabular">${urgentWaitingCount}</span> 件等待超期事项建议顺手戳一下。`
+        : `今日无固定时间日程，另有 <span class="text-[#1F1D1A] font-semibold tabular">${urgentWaitingCount}</span> 件等待超期事项建议顺手跟进。`;
+
+      return `
+        <!-- 1. 晨间抬头 + 动态今日闭环 -->
+        <section class="flex flex-col sm:flex-row sm:items-center justify-between gap-6 mb-9">
+          <div class="space-y-2 max-w-[650px]">
+            <div class="flex items-baseline gap-3.5 flex-wrap">
+              <h1 class="font-serif-journal text-[30px] sm:text-[34px] font-semibold tracking-tight text-[#1F1D1A]">${LIGHT_META[state.lightMood].greeting}</h1>
+              <span class="font-serif-journal tabular text-[16px] text-[#9E978E]">12月25日</span>
+            </div>
+            <p class="text-[14.5px] leading-relaxed text-[#68625B]">${briefText}</p>
+          </div>
+
+          <!-- 今日闭环 SVG 进度环 -->
+          <div id="card-today-ring" class="pebble-card px-5 py-3.5 flex items-center gap-4 self-start sm:self-auto shrink-0">
+            <div class="relative w-[62px] h-[62px] flex items-center justify-center">
+              <svg class="w-full h-full -rotate-90" viewBox="0 0 64 64">
+                <circle cx="32" cy="32" r="26" fill="none" stroke="#F1EDE6" stroke-width="5.5" />
+                <circle
+                  cx="32" cy="32" r="26" fill="none"
+                  stroke="#5A8F7B" stroke-width="5.5" stroke-linecap="round"
+                  stroke-dasharray="${circ}" stroke-dashoffset="${offset}"
+                  class="ring-spring"
+                />
+              </svg>
+              <span class="absolute tabular text-[13px] font-semibold text-[#1F1D1A]">${done}/${total}</span>
+            </div>
+            <div>
+              <div class="text-[13.5px] font-semibold text-[#1F1D1A]">今日闭环</div>
+              <div class="text-[12px] text-[#9E978E] mt-0.5 tabular">${done >= total ? '今日焦点已全部达成' : `还差 ${total - done} 件收工`}</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. 首屏双卡区 -->
+        <section class="grid grid-cols-1 lg:grid-cols-12 gap-6 mb-10">
+          <!-- 左卡：今日焦点与日程 -->
+          <div id="card-today-focus" class="lg:col-span-7 pebble-card p-6 sm:p-7 flex flex-col">
+            <div class="flex items-center justify-between gap-2 mb-5">
+              <div class="flex items-center gap-2.5">
+                <span class="w-2 h-2 rounded-full" style="background:var(--mood-accent);"></span>
+                <h2 class="font-serif-journal text-[16.5px] font-semibold text-[#1F1D1A]">今日焦点与日程</h2>
+              </div>
+              <button onclick="recommendFocus()" class="px-3 py-1 rounded-full text-[12px] font-medium transition-colors" style="background:var(--mood-accent-soft); color:var(--mood-accent);">
+                ✦ Neon 推荐焦点
+              </button>
+            </div>
+
+            <div class="space-y-2 flex-1">
+              ${todayTasks.map(t => {
+                const isDone = t.status === 'done';
+                const m = getMatter(t.matterId);
+                return `
+                  <div class="group flex items-center justify-between gap-3 px-3.5 py-3 rounded-[15px] hover:bg-[#FAF8F4] transition-all ${isDone ? 'opacity-50' : ''}">
+                    <div class="flex items-center gap-3.5 min-w-0">
+                      <input type="checkbox" ${isDone ? 'checked' : ''} onchange="toggleTaskDone('${t.id}', event)" class="tactile-check" />
+                      <div class="min-w-0">
+                        <div class="flex items-center gap-2 flex-wrap">
+                          ${t.dueTime ? `<span class="tabular text-[12px] font-semibold px-2.5 py-0.5 rounded-full bg-[#FDF2EA] text-[#D9824C]">${esc(t.dueDay === '明天' ? '明天 ' : '')}${esc(t.dueTime)}</span>` : ''}
+                          <span class="text-[14.5px] ${isDone ? 'line-through text-[#9E978E]' : 'font-medium text-[#1F1D1A]'} truncate">${esc(t.title)}</span>
+                          ${t.countdown && !isDone ? `<span class="tabular text-[11.5px] text-[#9E978E]">${esc(t.countdown)}</span>` : ''}
+                        </div>
+                        <div class="flex items-center gap-2 mt-1">
+                          <span class="text-[11.5px] px-2 py-0.5 rounded-full bg-[#F5F2EC] text-[#68625B]">${esc(m.name)}</span>
+                          ${t.overdueDays >= 4 && !isDone ? `<span class="tabular text-[11.5px] px-2 py-0.5 rounded-full bg-[#FCEEEB] text-[#C65D4B] font-medium">滞留 ${t.overdueDays} 天</span>` : ''}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      ${t.dueTime && !isDone ? `
+                        <button onclick="downloadICS('${t.id}')" class="px-3 py-1 rounded-full text-[12px] font-medium bg-[#EEF4FA] text-[#5B7FA6] hover:bg-[#E2ECF6] transition-colors">
+                          日历 .ics
+                        </button>
+                      ` : ''}
+                      ${!t.dueTime && !isDone ? `
+                        <button onclick="toggleTodayPin('${t.id}')" class="opacity-0 group-hover:opacity-100 text-[11.5px] text-[#9E978E] hover:text-[#1F1D1A] px-2 py-1 transition-opacity">取消置顶</button>
+                      ` : ''}
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+
+          <!-- 右卡：等待与轻催办 -->
+          <div id="card-waiting-preview" class="lg:col-span-5 pebble-card p-6 sm:p-7 flex flex-col">
+            <div class="flex items-center justify-between mb-5">
+              <div class="flex items-center gap-2.5">
+                <span class="w-2 h-2 rounded-full bg-[#8B7AA8]"></span>
+                <h2 class="font-serif-journal text-[16.5px] font-semibold text-[#1F1D1A]">等待与轻催办</h2>
+              </div>
+              <button onclick="setView('waiting')" class="text-[12.5px] text-[#68625B] hover:text-[#1F1D1A]">全部 ${allWaiting.length} 项 →</button>
+            </div>
+
+            <div class="space-y-2.5 flex-1">
+              ${allWaiting.length === 0 ? `<div class="py-10 text-center text-[13px] text-[#9E978E]">目前没有挂起等待的事项</div>` : allWaiting.slice(0, 4).map(t => {
+                const p = getPerson(t.person);
+                const mc = MORANDI[p.theme] || MORANDI.blue;
+                const dayColor = t.waitingDays >= 4 ? '#C65D4B' : (t.waitingDays >= 2 ? '#D9824C' : '#9E978E');
+                return `
+                  <div class="p-3.5 rounded-[16px] bg-[#FAF8F4]/80 hover:bg-[#FAF8F4] border border-[rgba(31,29,26,0.03)] transition-colors">
+                    <div class="flex items-center justify-between gap-2.5">
+                      <div class="flex items-center gap-3 min-w-0">
+                        <div class="w-9 h-9 rounded-full flex items-center justify-center text-[13px] font-semibold shrink-0" style="background:${mc.bg}; color:${mc.color};">
+                          ${esc(p.initial)}
+                        </div>
+                        <div class="min-w-0">
+                          <div class="text-[14px] font-medium text-[#1F1D1A] truncate">${esc(t.title)}</div>
+                          <div class="text-[12px] text-[#9E978E] mt-0.5 tabular">
+                            ${esc(t.person)} · <span class="font-medium" style="color:${dayColor};">已等 ${t.waitingDays} 天</span>
+                          </div>
+                        </div>
+                      </div>
+                      <div class="flex items-center gap-1.5 shrink-0">
+                        <button onclick="openIslandPingDraft('${t.id}')" class="px-2.5 py-1 rounded-full text-[11.5px] bg-white border border-[rgba(31,29,26,0.08)] text-[#1F1D1A] hover:border-[#D9824C] hover:text-[#D9824C] transition-colors">催办话术</button>
+                        <button onclick="receiveProgress('${t.id}')" class="px-2.5 py-1 rounded-full text-[11.5px] text-[#5A8F7B] bg-[#EEF6F2] hover:opacity-85 transition-opacity">收到推进</button>
+                      </div>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. 下方：全局事项画廊（[仅看今日] 时收起） -->
+        ${!isTodayOnly ? `
+          <section>
+            <div class="flex items-center justify-between gap-3 mb-5">
+              <div class="flex items-baseline gap-2.5">
+                <h2 class="font-serif-journal text-[17.5px] font-semibold text-[#1F1D1A]">全局事项画廊</h2>
+                <span class="tabular text-[13px] text-[#9E978E]">${state.matters.length} 个进行中</span>
+              </div>
+              <div class="flex items-center p-0.5 rounded-full bg-white/80 border border-[rgba(31,29,26,0.06)] text-[12px]">
+                <button onclick="setMatterFilter('all')" class="px-3 py-1 rounded-full transition-all ${state.matterFilter === 'all' ? 'bg-[#1F1D1A] text-white font-medium' : 'text-[#68625B]'}">全部进行中</button>
+                <button onclick="setMatterFilter('overdue')" class="px-3 py-1 rounded-full transition-all ${state.matterFilter === 'overdue' ? 'bg-[#1F1D1A] text-white font-medium' : 'text-[#68625B]'}">按滞留优先</button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+              ${visibleMatters.map(m => {
+                const mc = MORANDI[m.theme] || MORANDI.blue;
+                const mTasks = state.tasks.filter(t => t.matterId === m.id && t.status !== 'archived');
+                const doneCount = mTasks.filter(t => t.status === 'done').length;
+                const openTasks = mTasks.filter(t => t.status !== 'done');
+                const pct = mTasks.length ? Math.round((doneCount / mTasks.length) * 100) : 0;
+                const preview = openTasks.slice(0, 2);
+                const remain = Math.max(0, openTasks.length - 2);
+
+                return `
+                  <div id="matter-card-${m.id}" onclick="openMatterDrawer('${m.id}')" class="pebble-card pebble-card-hover p-6 cursor-pointer flex flex-col justify-between min-h-[212px]">
+                    <div>
+                      <div class="flex items-center justify-between gap-2 mb-3.5">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                          <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${mc.color};"></span>
+                          <h3 class="text-[15.5px] font-semibold text-[#1F1D1A] truncate">${esc(m.name)}</h3>
+                        </div>
+                        <span class="tabular text-[12px] text-[#9E978E] shrink-0">${doneCount}/${mTasks.length}</span>
+                      </div>
+
+                      <div class="w-full h-[4px] rounded-full bg-[#F3EFE8] overflow-hidden mb-5">
+                        <div class="h-full rounded-full transition-all duration-500" style="width:${pct}%; background:${mc.color};"></div>
+                      </div>
+
+                      <ul class="space-y-2.5">
+                        ${preview.length === 0 ? `<li class="text-[13px] text-[#9E978E]">全部步骤已完成</li>` : preview.map(t => `
+                          <li class="group/item flex items-center justify-between gap-2 text-[13.5px] text-[#4E4A45]">
+                            <div class="flex items-center gap-2 min-w-0">
+                              <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background:${t.status === 'waiting' ? '#D9824C' : '#D5CFC6'};"></span>
+                              <span class="truncate">${esc(t.title)}</span>
+                            </div>
+                            ${t.status === 'todo' && !t.isToday ? `
+                              <button onclick="event.stopPropagation(); toggleTodayPin('${t.id}')" class="opacity-0 group-hover/item:opacity-100 shrink-0 text-[11px] px-2 py-0.5 rounded-full bg-[#FAF8F4] border border-[rgba(31,29,26,0.08)] text-[#68625B] hover:text-[#1F1D1A] transition-opacity">↑ 置顶今日</button>
+                            ` : ''}
+                          </li>
+                        `).join('')}
+                      </ul>
+                    </div>
+
+                    <div class="pt-4 mt-4 border-t border-[rgba(31,29,26,0.045)] flex items-center justify-between text-[12px]">
+                      <span class="text-[#9E978E]">${remain > 0 ? `+ 还有 ${remain} 项` : '展开全部与脉络'}</span>
+                      <span class="text-[#68625B]">↗</span>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </section>
+        ` : ''}
+      `;
+    }
+
+    function renderWaitingView() {
+      let list = state.tasks.filter(t => t.status === 'waiting');
+      if (state.waitingFilter !== 'all') list = list.filter(t => t.waitingType === state.waitingFilter);
+      list.sort((a, b) => b.waitingDays - a.waitingDays);
+
+      return `
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-7">
+          <div>
+            <h1 class="font-serif-journal text-[26px] font-semibold text-[#1F1D1A]">等待雷达</h1>
+            <p class="text-[14px] text-[#68625B] mt-1">所有卡在外部协作或内部审批的事项，按等待时长降序排列。</p>
+          </div>
+          <div class="flex items-center p-1 rounded-full bg-white border border-[rgba(31,29,26,0.06)] text-[12.5px] self-start">
+            ${[
+              { id: 'all', label: '全部' },
+              { id: 'external', label: '外部协作' },
+              { id: 'approval', label: '内部审批' }
+            ].map(f => `
+              <button onclick="setWaitingFilter('${f.id}')" class="px-3.5 py-1 rounded-full transition-all ${state.waitingFilter === f.id ? 'bg-[#1F1D1A] text-white font-medium' : 'text-[#68625B]'}">${f.label}</button>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="pebble-card p-3 sm:p-4 divide-y divide-[rgba(31,29,26,0.05)]">
+          ${list.length === 0 ? `<div class="py-12 text-center text-[#9E978E]">当前筛选无等待项</div>` : list.map(t => {
+            const p = getPerson(t.person);
+            const mc = MORANDI[p.theme] || MORANDI.blue;
+            const dayColor = t.waitingDays >= 4 ? '#C65D4B' : (t.waitingDays >= 2 ? '#D9824C' : '#9E978E');
+            return `
+              <div class="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-[#FAF8F4]/80 rounded-[16px] transition-colors">
+                <div class="flex items-center gap-3.5 min-w-0">
+                  <div class="w-10 h-10 rounded-full flex items-center justify-center text-[13.5px] font-semibold shrink-0" style="background:${mc.bg}; color:${mc.color};">${esc(p.initial)}</div>
+                  <div class="min-w-0">
+                    <div class="text-[15px] font-medium text-[#1F1D1A]">${esc(t.title)}</div>
+                    <div class="text-[12.5px] text-[#9E978E] mt-0.5 tabular">
+                      ${esc(t.person)} · ${esc(getMatter(t.matterId).name)} · <span class="font-semibold" style="color:${dayColor};">已等 ${t.waitingDays} 天</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                  <button onclick="openIslandPingDraft('${t.id}')" class="px-3.5 py-1.5 rounded-full text-[12.5px] bg-white border border-[rgba(31,29,26,0.09)] text-[#1F1D1A] hover:border-[#D9824C] hover:text-[#D9824C]">催办话术</button>
+                  <button onclick="receiveProgress('${t.id}')" class="px-3.5 py-1.5 rounded-full text-[12.5px] bg-[#EEF6F2] text-[#5A8F7B] font-medium">收到推进</button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    function renderPeopleView() {
+      return `
+        <div class="mb-7">
+          <h1 class="font-serif-journal text-[26px] font-semibold text-[#1F1D1A]">协作人</h1>
+          <p class="text-[14px] text-[#68625B] mt-1">找人沟通前扫一眼，把“他欠我的”和“我欠他的”一次性说清。</p>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          ${state.people.map(p => {
+            const mc = MORANDI[p.theme] || MORANDI.blue;
+            const waiting = state.tasks.filter(t => t.person === p.name && t.status === 'waiting');
+            const todos = state.tasks.filter(t => t.person === p.name && t.status === 'todo');
+            const logs = state.contextLogs.filter(l => l.person === p.name);
+            return `
+              <div class="pebble-card p-6 flex flex-col justify-between gap-4">
+                <div>
+                  <div class="flex items-center justify-between gap-2 pb-4 border-b border-[rgba(31,29,26,0.06)]">
+                    <div class="flex items-center gap-3">
+                      <div class="w-10 h-10 rounded-full flex items-center justify-center text-[14px] font-semibold" style="background:${mc.bg}; color:${mc.color};">${esc(p.initial)}</div>
+                      <div>
+                        <div class="text-[15px] font-semibold text-[#1F1D1A]">${esc(p.name)}</div>
+                        <div class="text-[12px] text-[#9E978E]">${esc(p.role)}</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  ${p.aliases.length ? `
+                    <div class="flex items-center gap-1.5 flex-wrap mt-3">
+                      ${p.aliases.map(a => `<span class="text-[11px] px-2 py-0.5 rounded-full bg-[#FAF8F4] text-[#68625B] border border-[rgba(31,29,26,0.05)]">别名: ${esc(a)}</span>`).join('')}
+                    </div>
+                  ` : ''}
+
+                  <div class="mt-4 space-y-3">
+                    <div>
+                      <div class="text-[12px] font-semibold text-[#D9824C] mb-1.5">他欠我的 (${waiting.length})</div>
+                      ${waiting.length === 0 ? `<div class="text-[12.5px] text-[#9E978E]">暂无</div>` : waiting.map(t => `
+                        <div class="flex items-center justify-between gap-2 py-1 text-[13px]">
+                          <span class="text-[#1F1D1A] truncate">${esc(t.title)}</span>
+                          <button onclick="openIslandPingDraft('${t.id}')" class="shrink-0 text-[11px] px-2 py-0.5 rounded-full bg-[#FDF2EA] text-[#D9824C] font-medium">催(${t.waitingDays}d)</button>
+                        </div>
+                      `).join('')}
+                    </div>
+
+                    <div>
+                      <div class="text-[12px] font-semibold text-[#5B7FA6] mb-1.5">我欠他的 (${todos.length})</div>
+                      ${todos.length === 0 ? `<div class="text-[12.5px] text-[#9E978E]">暂无</div>` : todos.map(t => `
+                        <div class="flex items-center gap-2 py-1 text-[13px]">
+                          <input type="checkbox" onchange="toggleTaskDone('${t.id}', event)" class="tactile-check" />
+                          <span class="text-[#1F1D1A] truncate">${esc(t.title)}</span>
+                        </div>
+                      `).join('')}
+                    </div>
+                  </div>
+                </div>
+
+                ${logs.length ? `
+                  <div class="pt-3 border-t border-[rgba(31,29,26,0.05)] text-[12px] text-[#68625B] line-clamp-2">
+                    <span class="tabular text-[#9E978E] mr-1.5">${esc(logs[0].time)}</span>${esc(logs[0].text)}
+                  </div>
+                ` : ''}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    // ==================== 4. 7 态 iPhone 黑曜石灵动岛渲染与控制 ====================
+    function setIslandState(mode, payload = {}) {
+      clearInterval(state.timers.voice);
+      clearInterval(state.timers.ping);
+      if (mode !== 'result') clearInterval(state.timers.undo);
+
+      state.island.mode = mode;
+      Object.assign(state.island, payload);
+      renderDynamicIsland();
+
+      if (mode === 'composer') {
+        setTimeout(() => document.getElementById('di-input')?.focus(), 140);
+      }
+    }
+
+    function renderDynamicIsland() {
+      const main = document.getElementById('di-main');
+      const detached = document.getElementById('di-detached');
+      const mode = state.island.mode;
+
+      main.setAttribute('data-state', mode);
+      detached.classList.toggle('merged', mode !== 'compact');
+
+      const { done, total } = getTodayStats();
+      const miniCirc = 2 * Math.PI * 8.5;
+      const miniOffset = miniCirc * (1 - (total ? done / total : 1));
+      const waitingCount = state.tasks.filter(t => t.status === 'waiting').length;
+
+      // 1. 静默双岛分离态
+      if (mode === 'compact') {
+        const tickers = [
+          `16:00 李清保电话 · 3h45m`,
+          `${waitingCount} 项等待中 · ⌘K 随时记录`
+        ];
+        const msg = tickers[state.island.tickerIdx % tickers.length];
+        main.innerHTML = `
+          <div onclick="setIslandState('composer')" class="h-[48px] px-4 flex items-center justify-between gap-3 cursor-pointer">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="gemini-orb"></span>
+              <span class="text-[12.5px] text-[#F5F5F7] truncate tabular">${esc(msg)}</span>
+            </div>
+            <div class="flex items-center gap-2.5 shrink-0">
+              <div class="flex items-center gap-1.5" title="今日闭环">
+                <svg width="22" height="22" viewBox="0 0 22 22" class="-rotate-90">
+                  <circle cx="11" cy="11" r="8.5" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="2.4"/>
+                  <circle cx="11" cy="11" r="8.5" fill="none" stroke="#5A8F7B" stroke-width="2.4" stroke-linecap="round"
+                    stroke-dasharray="${miniCirc}" stroke-dashoffset="${miniOffset}" class="ring-spring"/>
+                </svg>
+                <span class="tabular text-[11px] text-white/75">${done}/${total}</span>
+              </div>
+              <span class="tabular text-[10.5px] px-1.5 py-0.5 rounded bg-white/10 text-white/70">⌘K</span>
+            </div>
+          </div>
+        `;
+      }
+      // 2. 展开倾倒态 (Composer)
+      else if (mode === 'composer') {
+        main.innerHTML = `
+          <div class="p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <span class="gemini-orb"></span>
+                <span class="text-[12.5px] font-medium text-white/90">Omni-Stream · Gemini Helium 调度</span>
+              </div>
+              <button onclick="setIslandState('compact')" class="text-[11.5px] text-white/50 hover:text-white px-2 py-0.5 rounded-full hover:bg-white/10">收起 Esc</button>
+            </div>
+
+            <form onsubmit="handleIslandSubmit(event)" class="flex items-center gap-2 bg-white/[0.07] border border-white/[0.1] focus-within:border-white/25 rounded-[16px] px-3.5 h-[44px]">
+              <input id="di-input" type="text" autocomplete="off" placeholder="随便说一句进展、粘贴微信或记个新日程..." class="flex-1 bg-transparent text-[13.5px] text-white placeholder:text-white/40 focus:outline-none" />
+              <button type="button" onclick="startVoiceCapture()" title="切换语音" class="w-7 h-7 rounded-full hover:bg-white/10 flex items-center justify-center text-white/70 hover:text-white">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+                  <rect x="5.8" y="1.8" width="4.4" height="7.4" rx="2.2"/>
+                  <path d="M3.5 7.5a4.5 4.5 0 0 0 9 0"/>
+                  <line x1="8" y1="12" x2="8" y2="14.5"/>
+                </svg>
+              </button>
+              <button type="submit" class="px-3 py-1 rounded-full text-[12px] font-medium bg-white text-[#141417] hover:bg-white/90 shrink-0">Helium 调度 ↵</button>
+            </form>
+
+            <div class="flex flex-wrap gap-1.5">
+              ${[
+                '郭老师说接待不用跟进了，另外PPT要加一页教授简历',
+                '开发票等财务下周回复',
+                'PPT搞定了',
+                '明天上午10点跟社区王主任碰赞助方案'
+              ].map(p => `
+                <button onclick="dispatchOmniCommand('${esc(p)}')" class="text-[11.5px] text-white/75 hover:text-white bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.07] px-2.5 py-1 rounded-full transition-colors text-left">
+                  ✦ ${esc(p)}
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }
+      // 3. 语音声波态 (Live Voice Waveform)
+      else if (mode === 'voice') {
+        const bars = [
+          { h: 14, c: '#60A5FA', d: '0.0s' }, { h: 24, c: '#818CF8', d: '0.1s' }, { h: 18, c: '#C084FC', d: '0.2s' },
+          { h: 26, c: '#F472B6', d: '0.05s' }, { h: 20, c: '#FBBF24', d: '0.15s' }, { h: 26, c: '#34D399', d: '0.25s' },
+          { h: 16, c: '#38BDF8', d: '0.12s' }, { h: 22, c: '#A78BFA', d: '0.08s' }, { h: 12, c: '#60A5FA', d: '0.18s' }
+        ];
+        main.innerHTML = `
+          <div class="h-[54px] px-4 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-[3px] h-[28px] shrink-0">
+              ${bars.map(b => `<span class="wave-bar" style="--h:${b.h}px; background:${b.c}; animation-delay:${b.d};"></span>`).join('')}
+            </div>
+            <div id="di-voice-text" class="flex-1 text-[13px] text-white/95 truncate">${esc(state.island.voiceText || '正在聆听…')}</div>
+            <button onclick="setIslandState('compact')" class="text-[11px] text-white/50 hover:text-white shrink-0">取消</button>
+          </div>
+        `;
+      }
+      // 4. Helium 思考流光态 (Thinking Shimmer)
+      else if (mode === 'thinking') {
+        main.innerHTML = `
+          <div class="di-thinking-ring h-[48px]">
+            <div class="di-thinking-inner px-4 flex items-center justify-center gap-2.5">
+              <span class="gemini-orb"></span>
+              <span class="text-[12.5px] text-white/95 font-medium">Gemini Helium 正在解析实体与脉络…</span>
+            </div>
+          </div>
+        `;
+      }
+      // 5. 结果反馈与 10 秒倒计时撤销态
+      else if (mode === 'result') {
+        const uCirc = 2 * Math.PI * 8;
+        const uOffset = uCirc * (1 - state.island.undoSeconds / 10);
+        main.innerHTML = `
+          <div class="h-[50px] px-4 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="w-5 h-5 rounded-full bg-[#5A8F7B] flex items-center justify-center shrink-0">
+                <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="2.5 6.5 5 9 9.5 3.5"/></svg>
+              </span>
+              <span class="text-[12.5px] text-white truncate">${esc(state.island.resultSummary)}</span>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <div class="relative w-5 h-5 flex items-center justify-center">
+                <svg width="20" height="20" viewBox="0 0 20 20" class="-rotate-90">
+                  <circle cx="10" cy="10" r="8" fill="none" stroke="rgba(255,255,255,0.15)" stroke-width="2"/>
+                  <circle id="di-undo-ring" cx="10" cy="10" r="8" fill="none" stroke="#FBBF24" stroke-width="2" stroke-linecap="round"
+                    stroke-dasharray="${uCirc}" stroke-dashoffset="${uOffset}" style="transition: stroke-dashoffset 1s linear;"/>
+                </svg>
+                <span id="di-undo-sec" class="absolute tabular text-[9px] text-white/80">${state.island.undoSeconds}</span>
+              </div>
+              <button onclick="undoLastAction()" class="px-2.5 py-1 rounded-full text-[11.5px] font-medium bg-white/15 hover:bg-white/25 text-white transition-colors">撤销</button>
+              <button onclick="setIslandState('compact')" class="text-white/45 hover:text-white text-[12px] px-1">✕</button>
+            </div>
+          </div>
+        `;
+      }
+      // 6. 歧义轻确认态 (Ambiguity Clarification)
+      else if (mode === 'clarify') {
+        main.innerHTML = `
+          <div class="p-4 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-[#F59E0B] shadow-[0_0_8px_rgba(245,158,11,0.8)]"></span>
+                <span class="text-[13px] font-medium text-white">发现 2 个相关 PPT 任务，您指的是哪一项？</span>
+              </div>
+              <button onclick="setIslandState('compact')" class="text-[11.5px] text-white/50 hover:text-white">取消</button>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              ${state.island.clarifyCandidates.map(c => `
+                <button onclick="resolveClarification('${c.id}')" class="px-3.5 py-2 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-[12.5px] text-white transition-all flex items-center gap-2">
+                  <span class="font-medium">${esc(c.title)}</span>
+                  <span class="text-[11px] text-white/55">· ${esc(getMatter(c.matterId).name)}</span>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }
+      // 7. 微信催办话术态 (Ping Draft Inside Island)
+      else if (mode === 'ping') {
+        const t = state.tasks.find(x => x.id === state.island.pingTaskId);
+        const pName = t ? t.person : '对方';
+        main.innerHTML = `
+          <div class="p-4 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="gemini-orb"></span>
+                <span class="text-[12.5px] font-medium text-white">微信催办话术 · ${esc(pName)}</span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <div class="flex items-center p-0.5 rounded-full bg-white/10 text-[11px]">
+                  <button onclick="switchPingTone('polite')" class="px-2 py-0.5 rounded-full ${state.island.pingTone === 'polite' ? 'bg-white text-[#141417] font-medium' : 'text-white/70'}">礼貌温和</button>
+                  <button onclick="switchPingTone('direct')" class="px-2 py-0.5 rounded-full ${state.island.pingTone === 'direct' ? 'bg-white text-[#141417] font-medium' : 'text-white/70'}">简洁直接</button>
+                </div>
+                <button onclick="setIslandState('compact')" class="text-white/45 hover:text-white text-[12px] px-1">✕</button>
+              </div>
+            </div>
+
+            <div id="di-ping-text" class="p-3 rounded-[14px] bg-white/[0.07] border border-white/[0.08] text-[13px] leading-relaxed text-white/95 min-h-[54px]">${esc(state.island.pingStreamedText)}</div>
+
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] text-white/45">Gemini Helium 结合脉络实时草拟</span>
+              <button onclick="copyIslandPing()" class="px-3.5 py-1.5 rounded-full text-[12px] font-medium bg-white text-[#141417] hover:bg-white/90 transition-colors">一键复制</button>
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    // ==================== 5. 灵动岛交互动作：语音、思考、撤销、歧义、催办 ====================
+    function handleIslandSubmit(e) {
+      e.preventDefault();
+      const val = (document.getElementById('di-input')?.value || '').trim();
+      if (!val) return;
+      dispatchOmniCommand(val);
+    }
+
+    function startVoiceCapture() {
+      const targetSentence = '刚和许高伟沟通完，电话改到今天下午五点半';
+      let idx = 0;
+      setIslandState('voice', { voiceText: '' });
+
+      state.timers.voice = setInterval(() => {
+        idx += 2;
+        state.island.voiceText = targetSentence.slice(0, idx);
+        const el = document.getElementById('di-voice-text');
+        if (el) el.textContent = state.island.voiceText;
+
+        if (idx >= targetSentence.length) {
+          clearInterval(state.timers.voice);
+          setTimeout(() => dispatchOmniCommand(targetSentence), 350);
+        }
+      }, 85);
+    }
+
+    function dispatchOmniCommand(rawText) {
+      const text = (rawText || '').trim();
+      if (!text) return;
+
+      // 进入 Helium 思考流光态
+      setIslandState('thinking');
+
+      setTimeout(() => {
+        // 触发第 6 态：歧义轻确认（PPT搞定了）
+        if (text === 'PPT搞定了' || (text.includes('PPT') && text.includes('搞定'))) {
+          const cands = state.tasks.filter(t => t.status === 'todo' && t.title.includes('PPT'));
+          if (cands.length >= 2) {
+            setIslandState('clarify', { clarifyCandidates: cands.slice(0, 2) });
+            return;
+          }
+        }
+
+        // 正常执行状态变更
+        saveSnapshot();
+        const parts = [];
+        const flashes = new Set();
+        state.mobileMessages.push({ id: genId('mm'), role: 'user', time: nowTime().replace('今天 ', ''), text });
+
+        if (text.includes('郭老师') && text.includes('不用跟进')) {
+          const guo = state.tasks.find(t => t.id === 't_guo' && t.status !== 'archived');
+          if (guo) {
+            guo.status = 'archived';
+            parts.push('已归档「郭老师接待确认」');
+            flashes.add('card-waiting-preview');
+          }
+          if (text.includes('PPT')) {
+            state.tasks.unshift({ id: genId('t'), matterId: 'm_lecture', title: 'PPT加一页教授简历', status: 'todo', isToday: true, overdueDays: 0, person: null });
+            parts.push('新增「PPT加一页教授简历」');
+            flashes.add('card-today-focus');
+            flashes.add('matter-card-m_lecture');
+          }
+          state.contextLogs.unshift({ id: genId('l'), time: nowTime(), matterId: 'm_lecture', person: '郭老师', text });
+        }
+        else if (text.includes('开发票') && text.includes('财务')) {
+          const inv = state.tasks.find(t => t.id === 't_invoice');
+          if (inv) {
+            inv.status = 'waiting';
+            inv.waitingType = 'approval';
+            inv.waitingDays = 1;
+            inv.person = '财务';
+            parts.push('「开发票」已转入等待审批（财务）');
+            flashes.add('card-waiting-preview');
+            flashes.add('matter-card-m_old1216');
+          }
+          state.contextLogs.unshift({ id: genId('l'), time: nowTime(), matterId: 'm_old1216', person: '财务', text });
+        }
+        else if (text.includes('许高伟') && (text.includes('五点半') || text.includes('17:30'))) {
+          const xu = state.tasks.find(t => t.id === 't_xu');
+          if (xu) {
+            xu.status = 'todo';
+            xu.isToday = true;
+            xu.dueTime = '17:30';
+            xu.dueDay = '今日';
+            xu.countdown = '5h 15m';
+            xu.title = '给许高伟打电话';
+            parts.push('许高伟已移出等待，排入今日 17:30 电话');
+            flashes.add('card-today-focus');
+            flashes.add('card-waiting-preview');
+          }
+          state.contextLogs.unshift({ id: genId('l'), time: nowTime(), matterId: 'm_calls', person: '许高伟', text });
+        }
+        else if (text.includes('王主任') || text.includes('赞助方案')) {
+          state.tasks.unshift({
+            id: genId('t'), matterId: 'm_community', title: '跟社区王主任碰赞助方案',
+            status: 'todo', isToday: true, dueTime: '10:00', dueDay: '明天', overdueDays: 0, person: '王主任'
+          });
+          parts.push('新增明天 10:00 日程「碰赞助方案」');
+          flashes.add('card-today-focus');
+          flashes.add('matter-card-m_community');
+          state.contextLogs.unshift({ id: genId('l'), time: nowTime(), matterId: 'm_community', person: '王主任', text });
+        }
+        else {
+          state.tasks.unshift({ id: genId('t'), matterId: 'm_lecture', title: text, status: 'todo', isToday: true, overdueDays: 0, person: null });
+          parts.push(`已记录「${text}」至今日焦点`);
+          flashes.add('card-today-focus');
+        }
+
+        const summary = parts.join(' · ');
+        state.mobileMessages.push({ id: genId('mm'), role: 'agent', time: nowTime().replace('今天 ', ''), text: summary });
+        renderAll();
+        flashes.forEach(id => flashCard(id));
+        enterResultUndoState(summary);
+      }, 680);
+    }
+
+    function resolveClarification(taskId) {
+      saveSnapshot();
+      const t = state.tasks.find(x => x.id === taskId);
+      if (!t) return;
+      t.status = 'done';
+      state.contextLogs.unshift({ id: genId('l'), time: nowTime(), matterId: t.matterId, person: null, text: `已确认完成「${t.title}」` });
+      renderAll();
+      flashCard('card-today-ring');
+      enterResultUndoState(`已精准完成「${t.title}」`);
+    }
+
+    function enterResultUndoState(summary) {
+      setIslandState('result', { resultSummary: summary, undoSeconds: 10 });
+      clearInterval(state.timers.undo);
+      state.timers.undo = setInterval(() => {
+        state.island.undoSeconds--;
+        if (state.island.undoSeconds <= 0) {
+          clearInterval(state.timers.undo);
+          setIslandState('compact');
+        } else {
+          const secEl = document.getElementById('di-undo-sec');
+          const ringEl = document.getElementById('di-undo-ring');
+          if (secEl) secEl.textContent = state.island.undoSeconds;
+          if (ringEl) {
+            const uCirc = 2 * Math.PI * 8;
+            ringEl.setAttribute('stroke-dashoffset', uCirc * (1 - state.island.undoSeconds / 10));
+          }
+        }
+      }, 1000);
+    }
+
+    // 7. 灵动岛内流式生成微信催办话术
+    function openIslandPingDraft(taskId) {
+      state.island.pingTaskId = taskId;
+      state.island.pingTone = 'polite';
+      streamPingDraft();
+    }
+
+    function switchPingTone(tone) {
+      state.island.pingTone = tone;
+      streamPingDraft();
+    }
+
+    function streamPingDraft() {
+      const t = state.tasks.find(x => x.id === state.island.pingTaskId);
+      if (!t) return;
+      const fullText = state.island.pingTone === 'polite'
+        ? (t.waitingType === 'approval'
+            ? `您好，打扰一下，之前提交的「${t.title}」已经过去 ${t.waitingDays} 天了，麻烦有空帮忙看下目前的进度，辛苦啦！`
+            : `${t.person}您好，之前沟通的「${t.title}」想再跟您确认下最新进展，方便的时候回复我一声就好，感谢！`)
+        : `${t.person}您好，跟进一下「${t.title}」（已等${t.waitingDays}天），请问今天能确认一下进度吗？`;
+
+      let idx = 0;
+      setIslandState('ping', { pingStreamedText: '' });
+      state.timers.ping = setInterval(() => {
+        idx += 3;
+        state.island.pingStreamedText = fullText.slice(0, idx);
+        const el = document.getElementById('di-ping-text');
+        if (el) el.textContent = state.island.pingStreamedText;
+        if (idx >= fullText.length) clearInterval(state.timers.ping);
+      }, 28);
+    }
+
+    function copyIslandPing() {
+      copyText(state.island.pingStreamedText, '微信催办话术已复制');
+      setIslandState('compact');
+    }
+
+    // ==================== 6. 页面交互动作 ====================
+    function setLightMood(mood) {
+      state.lightMood = mood;
+      document.documentElement.setAttribute('data-light', mood);
+      renderAll();
+    }
+
+    function setView(v) { state.view = v; renderAll(); }
+    function setOverviewMode(m) { state.overviewMode = m; renderAll(); }
+    function setMatterFilter(f) { state.matterFilter = f; renderMain(); }
+    function setWaitingFilter(f) { state.waitingFilter = f; renderMain(); }
+
+    function toggleTaskDone(id, evt) {
+      saveSnapshot();
+      const t = state.tasks.find(x => x.id === id);
+      if (!t) return;
+      t.status = t.status === 'done' ? 'todo' : 'done';
+      if (t.status === 'done' && evt) burstSparkles(evt);
+      renderAll();
+      if (t.isToday) flashCard('card-today-ring');
+      enterResultUndoState(t.status === 'done' ? `已完成「${t.title}」` : `已恢复「${t.title}」`);
+    }
+
+    function toggleTodayPin(id) {
+      saveSnapshot();
+      const t = state.tasks.find(x => x.id === id);
+      if (!t) return;
+      t.isToday = !t.isToday;
+      renderAll();
+      flashCard('card-today-focus');
+      showMiniToast(t.isToday ? '已置顶至今日焦点' : '已移出今日焦点');
+    }
+
+    function receiveProgress(id) {
+      saveSnapshot();
+      const t = state.tasks.find(x => x.id === id);
+      if (!t) return;
+      const p = t.person || '对方';
+      t.status = 'todo';
+      t.isToday = true;
+      t.waitingDays = 0;
+      state.contextLogs.unshift({
+        id: genId('l'), time: nowTime(), matterId: t.matterId, person: p,
+        text: `已收到 ${p} 推进反馈，「${t.title}」已转入今日焦点。`
+      });
+      renderAll();
+      flashCard('card-today-focus');
+      enterResultUndoState(`「${t.title}」已转入今日焦点`);
+    }
+
+    function recommendFocus() {
+      saveSnapshot();
+      const cand = state.tasks
+        .filter(t => t.status === 'todo' && !t.isToday)
+        .sort((a, b) => (b.overdueDays || 0) - (a.overdueDays || 0))[0];
+      if (!cand) { showMiniToast('当前暂无更多可推荐任务'); return; }
+      cand.isToday = true;
+      renderAll();
+      flashCard('card-today-focus');
+      enterResultUndoState(`Neon 已推荐「${cand.title}」至今日焦点`);
+    }
+
+    // ==================== 7. 毛玻璃抽屉、SOP 与周报 ====================
+    function openMatterDrawer(matterId) {
+      state.openDrawerMatterId = matterId;
+      renderDrawerContent(matterId);
+      document.getElementById('matter-drawer-backdrop').classList.add('open');
+    }
+
+    function closeMatterDrawer() {
+      state.openDrawerMatterId = null;
+      document.getElementById('matter-drawer-backdrop').classList.remove('open');
+    }
+
+    function closeDrawerOnBackdrop(e) {
+      if (e.target.id === 'matter-drawer-backdrop') closeMatterDrawer();
+    }
+
+    function renderDrawerContent(matterId) {
+      const m = getMatter(matterId);
+      const mc = MORANDI[m.theme] || MORANDI.blue;
+      const tasks = state.tasks.filter(t => t.matterId === matterId && t.status !== 'archived');
+      const logs = state.contextLogs.filter(l => l.matterId === matterId);
+      const done = tasks.filter(t => t.status === 'done').length;
+
+      document.getElementById('matter-drawer-content').innerHTML = `
+        <div class="px-6 py-5 border-b border-[rgba(31,29,26,0.06)] flex items-center justify-between gap-2 shrink-0">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="w-3 h-3 rounded-full shrink-0" style="background:${mc.color};"></span>
+            <h2 class="font-serif-journal text-[18px] font-semibold text-[#1F1D1A] truncate">${esc(m.name)}</h2>
+            <span class="tabular text-[12.5px] text-[#9E978E]">${done}/${tasks.length}</span>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button onclick="openSopModal('${m.id}')" class="px-3 py-1 rounded-full text-[12px] bg-[#FAF8F4] border border-[rgba(31,29,26,0.08)] text-[#4E4A45] hover:text-[#1F1D1A]">存为 SOP 模板</button>
+            <button onclick="closeMatterDrawer()" class="text-[13px] text-[#9E978E] hover:text-[#1F1D1A] px-2 py-1">关闭</button>
+          </div>
+        </div>
+
+        <div class="flex-1 overflow-y-auto px-6 py-6 space-y-7">
+          <section>
+            <h3 class="text-[12.5px] font-semibold text-[#68625B] mb-3">全部子任务</h3>
+            <div class="space-y-2 mb-3">
+              ${tasks.map(t => `
+                <div class="p-3 rounded-[14px] bg-[#FAF8F4]/75 hover:bg-[#FAF8F4] flex items-center justify-between gap-2 transition-colors">
+                  <div class="flex items-center gap-3 min-w-0">
+                    <input type="checkbox" ${t.status === 'done' ? 'checked' : ''} onchange="toggleTaskDone('${t.id}', event)" class="tactile-check" />
+                    <div class="min-w-0">
+                      <div class="text-[14px] ${t.status === 'done' ? 'line-through text-[#9E978E]' : 'text-[#1F1D1A]'} truncate">${esc(t.title)}</div>
+                      ${t.status === 'waiting' ? `<div class="text-[11.5px] text-[#D9824C] mt-0.5">等待 ${esc(t.person)} · 已等 ${t.waitingDays} 天</div>` : ''}
+                    </div>
+                  </div>
+                  ${t.status === 'todo' ? `
+                    <button onclick="toggleTodayPin('${t.id}')" class="shrink-0 px-2.5 py-1 rounded-full text-[11.5px] ${
+                      t.isToday ? 'bg-[#EEF6F2] text-[#5A8F7B] font-medium' : 'bg-white border border-[rgba(31,29,26,0.08)] text-[#68625B]'
+                    }">
+                      ${t.isToday ? '已在今日' : '↑ 置顶今日'}
+                    </button>
+                  ` : ''}
+                </div>
+              `).join('')}
+            </div>
+
+            <form onsubmit="addDrawerSubtask(event, '${m.id}')" class="flex items-center gap-2">
+              <input id="drawer-new-task" type="text" placeholder="添加新子任务..." class="flex-1 h-[38px] px-4 rounded-full bg-[#FAF8F4] border border-[rgba(31,29,26,0.08)] text-[13px] text-[#1F1D1A] focus:outline-none focus:border-[#1F1D1A]" />
+              <button type="submit" class="h-[38px] px-4 rounded-full bg-[#1F1D1A] text-white text-[12.5px] font-medium">添加</button>
+            </form>
+          </section>
+
+          <section>
+            <h3 class="text-[12.5px] font-semibold text-[#68625B] mb-3">脉络时间线 · Context Log</h3>
+            <div class="space-y-3.5 border-l-2 border-[#EFECE6] pl-4 ml-1.5">
+              ${logs.length === 0 ? `<div class="text-[13px] text-[#9E978E]">暂无脉络记录</div>` : logs.map(l => `
+                <div class="relative">
+                  <span class="absolute -left-[21px] top-1.5 w-2 h-2 rounded-full" style="background:${mc.color};"></span>
+                  <div class="tabular text-[11.5px] text-[#9E978E]">${esc(l.time)}</div>
+                  <div class="text-[13.5px] text-[#3F3B36] mt-0.5 leading-relaxed">${esc(l.text)}</div>
+                </div>
+              `).join('')}
+            </div>
+          </section>
+        </div>
+      `;
+    }
+
+    function addDrawerSubtask(e, matterId) {
+      e.preventDefault();
+      const input = document.getElementById('drawer-new-task');
+      const title = (input.value || '').trim();
+      if (!title) return;
+      saveSnapshot();
+      state.tasks.unshift({ id: genId('t'), matterId, title, status: 'todo', isToday: false, overdueDays: 0, person: null });
+      state.contextLogs.unshift({ id: genId('l'), time: nowTime(), matterId, person: null, text: `新增子任务：${title}` });
+      input.value = '';
+      renderAll();
+      enterResultUndoState(`已在「${getMatter(matterId).name}」新增「${title}」`);
+    }
+
+    function openSopModal(matterId) {
+      const m = getMatter(matterId);
+      const steps = state.tasks.filter(t => t.matterId === matterId && t.status !== 'archived').map(t => t.title);
+      document.getElementById('sop-title').textContent = `SOP 模板抽离 · ${m.name}`;
+      document.getElementById('sop-body').innerHTML = `
+        <p class="text-[13px] text-[#68625B]">Gemini 4 Neon 已剥离具体日期与一次性备注，生成可复用标准流程：</p>
+        <div class="rounded-[16px] bg-[#FAF8F4] border border-[rgba(31,29,26,0.06)] p-4 space-y-2 text-[13px] text-[#1F1D1A]">
+          ${steps.map((s, i) => `<div class="tabular"><span class="text-[#9E978E] mr-2">${i + 1}.</span>${esc(s)}</div>`).join('')}
+        </div>
+        <div class="flex justify-end">
+          <button onclick="closeModal('sop-modal'); showMiniToast('已保存为标准 SOP 模板');" class="px-4 py-2 rounded-full text-[13px] font-medium bg-[#1F1D1A] text-white">确认保存模板</button>
+        </div>
+      `;
+      document.getElementById('sop-modal').classList.remove('hidden');
+    }
+
+    function openWeeklyModal() {
+      const done = state.tasks.filter(t => t.status === 'done');
+      const waiting = state.tasks.filter(t => t.status === 'waiting');
+      const md = [
+        `# 本周工作周报（2026.12.16 - 12.25）`,
+        ``,
+        `## 一、本周实质成果（${done.length} 项）`,
+        ...done.map((t, i) => `${i + 1}. ${t.title}（${getMatter(t.matterId).name}）`),
+        ``,
+        `## 二、外部协作与审批卡点（${waiting.length} 项）`,
+        ...waiting.map((t, i) => `${i + 1}. ${t.title} — 等待 ${t.person}（已等 ${t.waitingDays} 天）`)
+      ].join('\n');
+
+      document.getElementById('weekly-body').innerHTML = `
+        <textarea id="weekly-md" rows="13" class="w-full rounded-[16px] bg-[#FAF8F4] border border-[rgba(31,29,26,0.07)] p-4 text-[13px] leading-relaxed text-[#1F1D1A] font-mono focus:outline-none resize-none">${esc(md)}</textarea>
+        <div class="flex items-center justify-between">
+          <span class="text-[12px] text-[#9E978E]">已自动排除已取消（archived）事项</span>
+          <button onclick="copyText(document.getElementById('weekly-md').value, '周报 Markdown 已复制')" class="px-4 py-2 rounded-full text-[13px] font-medium bg-[#1F1D1A] text-white">一键复制周报</button>
+        </div>
+      `;
+      document.getElementById('weekly-modal').classList.remove('hidden');
+    }
+
+    // ==================== 8. 手机副驾 + 真机顶部灵动岛联动 ====================
+    function openMobileModal() {
+      document.getElementById('mobile-modal').classList.remove('hidden');
+      renderMobileBody();
+      renderPhoneTopIsland();
+    }
+
+    function setMobileTab(tab) { state.mobileTab = tab; renderMobileBody(); }
+    function setMobileBoardFilter(f) { state.mobileBoardFilter = f; renderMobileBody(); }
+
+    function triggerPhoneIsland(mode, duration = 2200) {
+      state.phoneIslandMode = mode;
+      renderPhoneTopIsland();
+      clearTimeout(state.timers.phoneIsland);
+      if (mode !== 'idle') {
+        state.timers.phoneIsland = setTimeout(() => {
+          state.phoneIslandMode = 'idle';
+          renderPhoneTopIsland();
+        }, duration);
+      }
+    }
+
+    function renderPhoneTopIsland() {
+      const el = document.getElementById('phone-top-island');
+      if (!el) return;
+      if (state.phoneIslandMode === 'idle') {
+        el.style.width = '112px';
+        el.style.height = '30px';
+        el.innerHTML = `<span class="w-2 h-2 rounded-full bg-white/15"></span>`;
+      } else if (state.phoneIslandMode === 'voice') {
+        el.style.width = '210px';
+        el.style.height = '34px';
+        el.innerHTML = `
+          <div class="px-3 w-full flex items-center justify-between">
+            <span class="text-[11px] text-white/90">语音速记中…</span>
+            <div class="flex items-center gap-[2px] h-[16px]">
+              <span class="wave-bar" style="--h:14px; background:#60A5FA;"></span>
+              <span class="wave-bar" style="--h:18px; background:#C084FC; animation-delay:0.1s;"></span>
+              <span class="wave-bar" style="--h:12px; background:#34D399; animation-delay:0.2s;"></span>
+              <span class="wave-bar" style="--h:16px; background:#FBBF24; animation-delay:0.05s;"></span>
+            </div>
+          </div>
+        `;
+      } else if (state.phoneIslandMode === 'sync') {
+        el.style.width = '196px';
+        el.style.height = '34px';
+        el.innerHTML = `
+          <div class="px-3 flex items-center gap-2">
+            <span class="w-4 h-4 rounded-full bg-[#5A8F7B] flex items-center justify-center">
+              <svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"><polyline points="2.5 6.5 5 9 9.5 3.5"/></svg>
+            </span>
+            <span class="text-[11.5px] font-medium text-white">已实时同步至桌面</span>
+          </div>
+        `;
+      }
+    }
+
+    function renderMobileBody() {
+      document.getElementById('mob-tab-stream').style.color = state.mobileTab === 'stream' ? '#1F1D1A' : '#9E978E';
+      document.getElementById('mob-tab-board').style.color = state.mobileTab === 'board' ? '#1F1D1A' : '#9E978E';
+      const body = document.getElementById('mobile-body');
+
+      if (state.mobileTab === 'stream') {
+        body.innerHTML = `
+          <div id="mob-msg-list" class="flex-1 overflow-y-auto p-4 space-y-3">
+            ${state.mobileMessages.map(m => m.role === 'user'
+              ? `<div class="flex flex-col items-end"><div class="max-w-[85%] px-3.5 py-2 rounded-[18px] rounded-br-[4px] bg-[#1F1D1A] text-white text-[13px]">${esc(m.text)}</div><span class="tabular text-[10px] text-[#9E978E] mt-1">${m.time}</span></div>`
+              : `<div class="flex flex-col items-start"><div class="max-w-[90%] px-3.5 py-2 rounded-[18px] rounded-bl-[4px] bg-white border border-[rgba(31,29,26,0.06)] text-[#4E4A45] text-[12.5px] shadow-2xs">${esc(m.text)}</div><span class="tabular text-[10px] text-[#9E978E] mt-1">Relay · ${m.time}</span></div>`
+            ).join('')}
+          </div>
+          <div class="p-3 bg-white border-t border-[rgba(31,29,26,0.06)] space-y-2 shrink-0">
+            <button onclick="mobileVoiceDemo()" class="w-full py-2 rounded-full text-[12px] font-medium bg-[#FDF2EA] text-[#D9824C] hover:opacity-90">
+              ✦ 模拟语音速记（触发顶部灵动岛）
+            </button>
+            <form onsubmit="handleMobileSend(event)" class="flex items-center gap-2">
+              <input id="mob-input" type="text" placeholder="发一句进展或新待办..." class="flex-1 h-[36px] px-3.5 rounded-full bg-[#FAF8F4] border border-[rgba(31,29,26,0.07)] text-[12.5px] text-[#1F1D1A] focus:outline-none" />
+              <button type="submit" class="h-[36px] px-3.5 rounded-full bg-[#1F1D1A] text-white text-[12px] font-medium">发送</button>
+            </form>
+          </div>
+        `;
+        const el = document.getElementById('mob-msg-list');
+        if (el) el.scrollTop = el.scrollHeight;
+      } else {
+        let items = [];
+        if (state.mobileBoardFilter === 'today') items = state.tasks.filter(t => t.isToday && t.status !== 'archived');
+        else if (state.mobileBoardFilter === 'all') items = state.tasks.filter(t => t.status === 'todo');
+        else items = state.tasks.filter(t => t.status === 'waiting').sort((a, b) => b.waitingDays - a.waitingDays);
+
+        body.innerHTML = `
+          <div class="p-3 bg-white border-b border-[rgba(31,29,26,0.05)] shrink-0">
+            <div class="grid grid-cols-3 p-0.5 rounded-full bg-[#FAF8F4] text-[12px]">
+              ${[
+                { id: 'today', label: '今日' },
+                { id: 'all', label: '全部待办' },
+                { id: 'waiting', label: '等待中' }
+              ].map(s => `
+                <button onclick="setMobileBoardFilter('${s.id}')" class="py-1 rounded-full transition-all ${state.mobileBoardFilter === s.id ? 'bg-white text-[#1F1D1A] font-semibold shadow-2xs' : 'text-[#68625B]'}">${s.label}</button>
+              `).join('')}
+            </div>
+          </div>
+          <div class="flex-1 overflow-y-auto p-3 space-y-2">
+            ${items.length === 0 ? `<div class="py-10 text-center text-[12.5px] text-[#9E978E]">暂无事项</div>` : items.map(t => `
+              <div class="p-3 rounded-[16px] bg-white border border-[rgba(31,29,26,0.05)] flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  ${t.status !== 'waiting' ? `<input type="checkbox" ${t.status === 'done' ? 'checked' : ''} onchange="mobileToggleDone('${t.id}', event)" class="tactile-check" />` : ''}
+                  <div class="min-w-0">
+                    <div class="text-[13px] font-medium ${t.status === 'done' ? 'line-through text-[#9E978E]' : 'text-[#1F1D1A]'} truncate">${esc(t.title)}</div>
+                    <div class="text-[11px] text-[#9E978E]">${esc(getMatter(t.matterId).name)}</div>
+                  </div>
+                </div>
+                ${t.status === 'waiting'
+                  ? `<span class="tabular text-[11px] px-2 py-0.5 rounded-full bg-[#FDF2EA] text-[#D9824C] shrink-0">等${t.waitingDays}天</span>`
+                  : (t.dueTime ? `<span class="tabular text-[11px] font-semibold text-[#5B7FA6] shrink-0">${esc(t.dueTime)}</span>` : '')
+                }
+              </div>
+            `).join('')}
+          </div>
+        `;
+      }
+    }
+
+    function mobileVoiceDemo() {
+      triggerPhoneIsland('voice', 1100);
+      setTimeout(() => {
+        dispatchOmniCommand('明天上午10点跟社区王主任碰赞助方案');
+        triggerPhoneIsland('sync', 2200);
+      }, 950);
+    }
+
+    function handleMobileSend(e) {
+      e.preventDefault();
+      const input = document.getElementById('mob-input');
+      if (!input.value.trim()) return;
+      dispatchOmniCommand(input.value);
+      input.value = '';
+      triggerPhoneIsland('sync', 2000);
+    }
+
+    function mobileToggleDone(id, evt) {
+      toggleTaskDone(id, evt);
+      triggerPhoneIsland('sync', 1800);
+    }
+
+    // ==================== 9. .ics 下载、复制与快捷键 ====================
+    function downloadICS(taskId) {
+      const t = state.tasks.find(x => x.id === taskId);
+      if (!t || !t.dueTime) return;
+      const [hh, mm] = t.dueTime.split(':');
+      const endH = String(Math.min(23, parseInt(hh, 10) + 1)).padStart(2, '0');
+      const day = t.dueDay === '明天' ? '26' : '25';
+      const ics = [
+        'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Relay//MorningJournalPro//CN',
+        'BEGIN:VEVENT',
+        `DTSTART:202612${day}T${hh}${mm}00`,
+        `DTEND:202612${day}T${endH}${mm}00`,
+        `SUMMARY:${t.title}`,
+        `DESCRIPTION:Relay 晨光手账 Pro 日程提醒`,
+        'END:VEVENT', 'END:VCALENDAR'
+      ].join('\r\n');
+      const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = `relay-12${day}-${hh}${mm}.ics`;
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showMiniToast(`已导出日历 (${t.dueTime})`);
+    }
+
+    function copyText(text, msg) {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); showMiniToast(msg || '已复制'); } catch (e) {}
+      document.body.removeChild(ta);
+    }
+
+    function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+    function closeOnBackdrop(e, id) { if (e.target.id === id) closeModal(id); }
+
+    window.addEventListener('keydown', (e) => {
+      const inInput = ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName);
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIslandState(state.island.mode === 'composer' ? 'compact' : 'composer');
+        return;
+      }
+      if (e.key === 'Escape') {
+        if (state.island.mode !== 'compact') setIslandState('compact');
+        closeMatterDrawer();
+        closeModal('sop-modal');
+        closeModal('weekly-modal');
+        closeModal('mobile-modal');
+        return;
+      }
+      if (!inInput && e.key.toLowerCase() === 'f' && state.view === 'overview') {
+        setOverviewMode(state.overviewMode === 'all' ? 'today' : 'all');
+      }
+    });
+
+    // 启动紧凑态状态滚播
+    window.addEventListener('DOMContentLoaded', () => {
+      renderAll();
+      state.timers.ticker = setInterval(() => {
+        if (state.island.mode === 'compact') {
+          state.island.tickerIdx++;
+          renderDynamicIsland();
+        }
+      }, 4500);
+    });
+  </script>
+</body>
+</html>
