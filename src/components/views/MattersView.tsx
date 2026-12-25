@@ -45,10 +45,10 @@ export function MattersView({
     <div className="space-y-9">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="font-serif-journal text-[26px] font-semibold text-[#1F1D1A]">
+          <h1 className="font-serif-journal text-[26px] font-semibold text-[#1F1C18]">
             事项脉络
           </h1>
-          <p className="text-[14px] text-[#68625B] mt-1">
+          <p className="text-[14px] text-[#635B52] mt-1">
             点击任意事项卡片，在右侧毛玻璃手账抽屉中管理子任务、脉络时间线与 SOP 模板。
           </p>
         </div>
@@ -64,13 +64,13 @@ export function MattersView({
           value={newTitle}
           onChange={(e) => setNewTitle(e.target.value)}
           placeholder="新建一个事项脉络（如：春季公开课筹备）..."
-          className="flex-1 min-w-[220px] h-[40px] px-4 rounded-full bg-[#FAF8F4] border border-[rgba(31,29,26,0.08)] text-[13.5px] text-[#1F1D1A] placeholder:text-[#9E978E] focus:outline-none focus:border-[#1F1D1A]"
+          className="flex-1 min-w-[220px] h-[40px] px-4 rounded-full bg-[#FAF6F0] border border-[rgba(31,28,24,0.08)] text-[13.5px] text-[#1F1C18] placeholder:text-[#9A9084] focus:outline-none focus:border-[#1F1C18]"
         />
         {templates.length > 0 && (
           <select
             value={selectedTemplateId}
             onChange={(e) => setSelectedTemplateId(e.target.value)}
-            className="h-[40px] px-4 rounded-full bg-[#FAF8F4] border border-[rgba(31,29,26,0.08)] text-[12.5px] text-[#4E4A45] focus:outline-none"
+            className="h-[40px] px-4 rounded-full bg-[#FAF6F0] border border-[rgba(31,28,24,0.08)] text-[12.5px] text-[#4E4A45] focus:outline-none"
           >
             <option value="">空白事项</option>
             {templates.map((tpl) => (
@@ -83,7 +83,7 @@ export function MattersView({
         <button
           type="submit"
           disabled={creating || !newTitle.trim()}
-          className="h-[40px] px-5 rounded-full bg-[#1F1D1A] hover:bg-[#33302B] text-white text-[13px] font-medium disabled:opacity-45 cursor-pointer transition-colors"
+          className="h-[40px] px-5 rounded-full bg-[#1F1C18] hover:bg-[#33302B] text-white text-[13px] font-medium disabled:opacity-45 cursor-pointer transition-colors"
         >
           {creating ? "创建中..." : "+ 新建事项"}
         </button>
@@ -92,16 +92,16 @@ export function MattersView({
       {/* Active Matters Gallery */}
       <section>
         <div className="flex items-baseline gap-2.5 mb-4">
-          <h2 className="font-serif-journal text-[17px] font-semibold text-[#1F1D1A]">
+          <h2 className="font-serif-journal text-[17px] font-semibold text-[#1F1C18]">
             进行中的事项
           </h2>
-          <span className="tabular text-[12.5px] text-[#9E978E]">
+          <span className="tabular text-[12.5px] text-[#9A9084]">
             {activeMatters.length} 个
           </span>
         </div>
 
         {activeMatters.length === 0 ? (
-          <div className="pebble-card p-10 text-center text-[13.5px] text-[#9E978E]">
+          <div className="pebble-card p-10 text-center text-[13.5px] text-[#9A9084]">
             暂无活跃事项
           </div>
         ) : (
@@ -131,11 +131,11 @@ export function MattersView({
                           className="w-2.5 h-2.5 rounded-full shrink-0"
                           style={{ background: mc.color }}
                         />
-                        <h3 className="text-[15.5px] font-semibold text-[#1F1D1A] truncate">
+                        <h3 className="text-[15.5px] font-semibold text-[#1F1C18] truncate">
                           {m.title}
                         </h3>
                       </div>
-                      <span className="tabular text-[12px] text-[#9E978E] shrink-0">
+                      <span className="tabular text-[12px] text-[#9A9084] shrink-0">
                         {mDone}/{mTasks.length}
                       </span>
                     </div>
@@ -149,7 +149,7 @@ export function MattersView({
 
                     <ul className="space-y-2.5">
                       {preview.length === 0 ? (
-                        <li className="text-[13px] text-[#9E978E]">
+                        <li className="text-[13px] text-[#9A9084]">
                           {mTasks.length > 0 ? "全部步骤已完成" : "暂无子任务"}
                         </li>
                       ) : (
@@ -164,7 +164,7 @@ export function MattersView({
                                 style={{
                                   background:
                                     t.status === "waiting"
-                                      ? "#D9824C"
+                                      ? "#E5A24B"
                                       : "#D5CFC6",
                                 }}
                               />
@@ -177,7 +177,7 @@ export function MattersView({
                                   e.stopPropagation();
                                   onToggleFocus(t);
                                 }}
-                                className="opacity-0 group-hover/item:opacity-100 shrink-0 text-[11px] px-2 py-0.5 rounded-full bg-[#FAF8F4] border border-[rgba(31,29,26,0.08)] text-[#68625B] hover:text-[#1F1D1A] transition-opacity cursor-pointer"
+                                className="opacity-0 group-hover/item:opacity-100 shrink-0 text-[11px] px-2 py-0.5 rounded-full bg-[#FAF6F0] border border-[rgba(31,28,24,0.08)] text-[#635B52] hover:text-[#1F1C18] transition-opacity cursor-pointer"
                               >
                                 ↑ 置顶今日
                               </button>
@@ -188,13 +188,13 @@ export function MattersView({
                     </ul>
                   </div>
 
-                  <div className="pt-4 mt-4 border-t border-[rgba(31,29,26,0.045)] flex items-center justify-between text-[12px]">
-                    <span className="text-[#9E978E]">
+                  <div className="pt-4 mt-4 border-t border-[rgba(31,28,24,0.045)] flex items-center justify-between text-[12px]">
+                    <span className="text-[#9A9084]">
                       {openTasks.length > 3
                         ? `+ 还有 ${openTasks.length - 3} 项`
                         : "打开手账抽屉"}
                     </span>
-                    <span className="text-[#68625B]">↗</span>
+                    <span className="text-[#635B52]">↗</span>
                   </div>
                 </div>
               );
@@ -207,10 +207,10 @@ export function MattersView({
       {templates.length > 0 && (
         <section>
           <div className="flex items-baseline gap-2.5 mb-4">
-            <h2 className="font-serif-journal text-[17px] font-semibold text-[#1F1D1A]">
+            <h2 className="font-serif-journal text-[17px] font-semibold text-[#1F1C18]">
               可复用 SOP 模板库
             </h2>
-            <span className="tabular text-[12.5px] text-[#9E978E]">
+            <span className="tabular text-[12.5px] text-[#9A9084]">
               {templates.length} 套模板 · Gemini Neon 抽离
             </span>
           </div>
@@ -222,24 +222,24 @@ export function MattersView({
               >
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-3">
-                    <span className="text-[14.5px] font-semibold text-[#1F1D1A] truncate">
+                    <span className="text-[14.5px] font-semibold text-[#1F1C18] truncate">
                       {tpl.title}
                     </span>
-                    <span className="tabular text-[11px] px-2 py-0.5 rounded-full bg-[#EEF6F2] text-[#5A8F7B] shrink-0">
+                    <span className="tabular text-[11px] px-2 py-0.5 rounded-full bg-[#EEF3EF] text-[#6B7C6E] shrink-0">
                       {tpl.template_steps.length} 步
                     </span>
                   </div>
-                  <ol className="space-y-1.5 text-[12.5px] text-[#68625B]">
+                  <ol className="space-y-1.5 text-[12.5px] text-[#635B52]">
                     {tpl.template_steps.slice(0, 4).map((step, idx) => (
                       <li key={idx} className="truncate tabular">
-                        <span className="text-[#9E978E] mr-1.5">
+                        <span className="text-[#9A9084] mr-1.5">
                           {idx + 1}.
                         </span>
                         {step}
                       </li>
                     ))}
                     {tpl.template_steps.length > 4 && (
-                      <li className="text-[11.5px] text-[#9E978E]">
+                      <li className="text-[11.5px] text-[#9A9084]">
                         … 共 {tpl.template_steps.length} 个标准步骤
                       </li>
                     )}
@@ -252,7 +252,7 @@ export function MattersView({
                     setNewTitle(`${tpl.title}（新）`);
                     window.scrollTo({ top: 0, behavior: "smooth" });
                   }}
-                  className="w-full py-2 rounded-full text-[12px] font-medium bg-[#FAF8F4] hover:bg-[#EFECE5] text-[#1F1D1A] transition-colors cursor-pointer"
+                  className="w-full py-2 rounded-full text-[12px] font-medium bg-[#FAF6F0] hover:bg-[#EFECE5] text-[#1F1C18] transition-colors cursor-pointer"
                 >
                   套用此模板新建事项
                 </button>

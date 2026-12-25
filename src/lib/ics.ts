@@ -38,16 +38,17 @@ export function buildTaskIcs(params: {
   const descParts = [];
   if (params.matterTitle) descParts.push(`归属事项：${params.matterTitle}`);
   if (params.personName) descParts.push(`协作人：${params.personName}`);
-  descParts.push("来源：Relay 个人事务中枢");
+  descParts.push("来源：Dawn（晨光）Personal AI Workspace");
 
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Relay//Personal Workbench//ZH",
+    "PRODID:-//Dawn//Personal AI Workspace//ZH",
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
+    "X-WR-TIMEZONE:Asia/Shanghai",
     "BEGIN:VEVENT",
-    `UID:relay-task-${params.id}@relay.local`,
+    `UID:dawn-task-${params.id}@dawn.local`,
     `DTSTAMP:${formatIcsUtc(now)}`,
     `DTSTART:${formatIcsUtc(start)}`,
     `DTEND:${formatIcsUtc(end)}`,

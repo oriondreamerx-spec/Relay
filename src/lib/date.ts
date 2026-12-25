@@ -1,8 +1,30 @@
+export const BEIJING_TIMEZONE = "Asia/Shanghai";
+
 export function getTimezone(): string {
-  return process.env.APP_TIMEZONE || "Asia/Shanghai";
+  return process.env.APP_TIMEZONE || BEIJING_TIMEZONE;
 }
 
 const WEEKDAYS_ZH = ["日", "一", "二", "三", "四", "五", "六"];
+
+export function getBeijingDateStr(date = new Date()): string {
+  return new Intl.DateTimeFormat("sv-SE", {
+    timeZone: BEIJING_TIMEZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}
+
+export function getBeijingHour(date = new Date()): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: BEIJING_TIMEZONE,
+    hour: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  const hourStr = parts.find((p) => p.type === "hour")?.value;
+  const parsed = Number(hourStr);
+  return Number.isNaN(parsed) ? (date.getUTCHours() + 8) % 24 : parsed % 24;
+}
 
 export function getNowContext(date = new Date()) {
   const tz = getTimezone();
@@ -15,7 +37,7 @@ export function getNowContext(date = new Date()) {
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
-    hour12: false,
+    hourCycle: "h23",
   });
 
   const parts = formatter.formatToParts(date);
@@ -59,7 +81,11 @@ export function getNowContext(date = new Date()) {
 
 export function calcDaysSince(isoOrDateStr: string | null | undefined): number {
   if (!isoOrDateStr) return 0;
-  const target = new Date(isoOrDateStr);
+  const trimmed = isoOrDateStr.trim();
+  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(trimmed)
+    ? `${trimmed}T00:00:00+08:00`
+    : trimmed;
+  const target = new Date(normalized);
   if (Number.isNaN(target.getTime())) return 0;
   const diffMs = Date.now() - target.getTime();
   return Math.max(0, Math.floor(diffMs / (1000 * 60 * 60 * 24)));
@@ -68,7 +94,7 @@ export function calcDaysSince(isoOrDateStr: string | null | undefined): number {
 export function isSameDayInTimezone(
   isoStr: string | null | undefined,
   dateStr: string,
-  tz = "Asia/Shanghai"
+  tz = BEIJING_TIMEZONE
 ): boolean {
   if (!isoStr) return false;
   const d = new Date(isoStr);
@@ -84,7 +110,7 @@ export function isSameDayInTimezone(
 
 export function formatTimeHM(
   isoStr: string | null | undefined,
-  tz = "Asia/Shanghai"
+  tz = BEIJING_TIMEZONE
 ): string {
   if (!isoStr) return "";
   const d = new Date(isoStr);
@@ -93,13 +119,13 @@ export function formatTimeHM(
     timeZone: tz,
     hour: "2-digit",
     minute: "2-digit",
-    hour12: false,
+    hourCycle: "h23",
   }).format(d);
 }
 
 export function formatLogTimestamp(
   isoStr: string,
-  tz = "Asia/Shanghai"
+  tz = BEIJING_TIMEZONE
 ): string {
   const d = new Date(isoStr);
   if (Number.isNaN(d.getTime())) return "";
@@ -109,7 +135,7 @@ export function formatLogTimestamp(
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
-    hour12: false,
+    hourCycle: "h23",
   }).formatToParts(d);
   const get = (t: string) => parts.find((p) => p.type === t)?.value || "00";
   return `${get("month")}/${get("day")} ${get("hour")}:${get("minute")}`;
@@ -117,7 +143,7 @@ export function formatLogTimestamp(
 
 export function formatShortDateTime(
   isoStr: string,
-  tz = "Asia/Shanghai"
+  tz = BEIJING_TIMEZONE
 ): string {
   const d = new Date(isoStr);
   if (Number.isNaN(d.getTime())) return "";

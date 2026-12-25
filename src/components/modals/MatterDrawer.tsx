@@ -120,7 +120,7 @@ export function MatterDrawer({
           onClick={(e) => {
             if (e.target === e.currentTarget) onClose();
           }}
-          className="fixed inset-0 z-40 bg-[#1F1D1A]/15"
+          className="fixed inset-0 z-40 bg-[#1F1C18]/15"
         >
           <motion.aside
             key={matter.id}
@@ -131,16 +131,16 @@ export function MatterDrawer({
             className="drawer-panel fixed top-0 right-0 h-full w-full max-w-[470px] flex flex-col"
           >
             {/* Header */}
-            <div className="px-6 py-5 border-b border-[rgba(31,29,26,0.06)] flex items-center justify-between gap-2 shrink-0">
+            <div className="px-6 py-5 border-b border-[rgba(31,28,24,0.06)] flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
                 <span
                   className="w-3 h-3 rounded-full shrink-0"
                   style={{ background: mc.color }}
                 />
-                <h2 className="font-serif-journal text-[18px] font-semibold text-[#1F1D1A] truncate">
+                <h2 className="font-serif-journal text-[18px] font-semibold text-[#1F1C18] truncate">
                   {matter.title}
                 </h2>
-                <span className="tabular text-[12.5px] text-[#9E978E] shrink-0">
+                <span className="tabular text-[12.5px] text-[#9A9084] shrink-0">
                   {doneCount}/{matterTasks.length}
                 </span>
               </div>
@@ -149,14 +149,14 @@ export function MatterDrawer({
                   type="button"
                   disabled={extracting || matterTasks.length === 0}
                   onClick={() => void handleExtractSop()}
-                  className="px-3 py-1 rounded-full text-[12px] bg-[#FAF8F4] border border-[rgba(31,29,26,0.08)] text-[#4E4A45] hover:text-[#1F1D1A] disabled:opacity-45 cursor-pointer transition-colors"
+                  className="px-3 py-1 rounded-full text-[12px] bg-[#FAF6F0] border border-[rgba(31,28,24,0.08)] text-[#4E4A45] hover:text-[#1F1C18] disabled:opacity-45 cursor-pointer transition-colors"
                 >
                   {extracting ? "Neon 抽离中..." : "存为 SOP 模板"}
                 </button>
                 <button
                   type="button"
                   onClick={onClose}
-                  className="text-[13px] text-[#9E978E] hover:text-[#1F1D1A] px-2 py-1 cursor-pointer"
+                  className="text-[13px] text-[#9A9084] hover:text-[#1F1C18] px-2 py-1 cursor-pointer"
                 >
                   关闭
                 </button>
@@ -167,23 +167,23 @@ export function MatterDrawer({
             <div className="flex-1 overflow-y-auto px-6 py-6 space-y-7 pb-24">
               {/* Extracted SOP Preview Banner */}
               {extractedTemplate && (
-                <div className="rounded-[18px] bg-[#EEF6F2] border border-[#5A8F7B]/20 p-4 space-y-2">
+                <div className="rounded-[18px] bg-[#EEF3EF] border border-[#6B7C6E]/20 p-4 space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[12.5px] font-semibold text-[#5A8F7B]">
+                    <span className="text-[12.5px] font-semibold text-[#6B7C6E]">
                       ✦ Gemini Neon 已沉淀 SOP 模板：{extractedTemplate.title}
                     </span>
                     <button
                       type="button"
                       onClick={() => setExtractedTemplate(null)}
-                      className="text-[11px] text-[#5A8F7B]/75 hover:text-[#5A8F7B] cursor-pointer"
+                      className="text-[11px] text-[#6B7C6E]/75 hover:text-[#6B7C6E] cursor-pointer"
                     >
                       收起
                     </button>
                   </div>
-                  <div className="space-y-1 text-[12.5px] text-[#1F1D1A]">
+                  <div className="space-y-1 text-[12.5px] text-[#1F1C18]">
                     {extractedTemplate.template_steps.map((step, i) => (
                       <div key={i} className="tabular">
-                        <span className="text-[#5A8F7B] mr-1.5">{i + 1}.</span>
+                        <span className="text-[#6B7C6E] mr-1.5">{i + 1}.</span>
                         {step}
                       </div>
                     ))}
@@ -193,12 +193,12 @@ export function MatterDrawer({
 
               {/* Subtasks */}
               <section>
-                <h3 className="text-[12.5px] font-semibold text-[#68625B] mb-3">
+                <h3 className="text-[12.5px] font-semibold text-[#635B52] mb-3">
                   全部子任务
                 </h3>
                 <div className="space-y-2 mb-3.5">
                   {matterTasks.length === 0 ? (
-                    <div className="py-4 text-[13px] text-[#9E978E]">
+                    <div className="py-4 text-[13px] text-[#9A9084]">
                       暂无子任务，在下方输入快速添加
                     </div>
                   ) : (
@@ -214,7 +214,7 @@ export function MatterDrawer({
                       return (
                         <div
                           key={t.id}
-                          className="p-3 rounded-[14px] bg-[#FAF8F4]/75 hover:bg-[#FAF8F4] flex items-center justify-between gap-2 transition-colors"
+                          className="p-3 rounded-[14px] bg-[#FAF6F0]/75 hover:bg-[#FAF6F0] flex items-center justify-between gap-2 transition-colors"
                         >
                           <div className="flex items-center gap-3 min-w-0">
                             <input
@@ -237,14 +237,14 @@ export function MatterDrawer({
                               <div
                                 className={`text-[14px] truncate ${
                                   isDone
-                                    ? "line-through text-[#9E978E]"
-                                    : "text-[#1F1D1A]"
+                                    ? "line-through text-[#9A9084]"
+                                    : "text-[#1F1C18]"
                                 }`}
                               >
                                 {t.title}
                               </div>
                               {t.status === "waiting" && (
-                                <div className="text-[11.5px] text-[#D9824C] mt-0.5 tabular">
+                                <div className="text-[11.5px] text-[#E5A24B] mt-0.5 tabular">
                                   等待 {personName} · 已等 {waitingDays} 天
                                 </div>
                               )}
@@ -257,8 +257,8 @@ export function MatterDrawer({
                               onClick={() => onToggleFocus(t)}
                               className={`shrink-0 px-2.5 py-1 rounded-full text-[11.5px] cursor-pointer transition-colors ${
                                 t.is_today_focus
-                                  ? "bg-[#EEF6F2] text-[#5A8F7B] font-medium"
-                                  : "bg-white border border-[rgba(31,29,26,0.08)] text-[#68625B] hover:text-[#1F1D1A]"
+                                  ? "bg-[#EEF3EF] text-[#6B7C6E] font-medium"
+                                  : "bg-white border border-[rgba(31,28,24,0.08)] text-[#635B52] hover:text-[#1F1C18]"
                               }`}
                             >
                               {t.is_today_focus ? "已在今日" : "↑ 置顶今日"}
@@ -280,12 +280,12 @@ export function MatterDrawer({
                     value={newTaskTitle}
                     onChange={(e) => setNewTaskTitle(e.target.value)}
                     placeholder="添加新子任务..."
-                    className="flex-1 h-[38px] px-4 rounded-full bg-[#FAF8F4] border border-[rgba(31,29,26,0.08)] text-[13px] text-[#1F1D1A] placeholder:text-[#9E978E] focus:outline-none focus:border-[#1F1D1A]"
+                    className="flex-1 h-[38px] px-4 rounded-full bg-[#FAF6F0] border border-[rgba(31,28,24,0.08)] text-[13px] text-[#1F1C18] placeholder:text-[#9A9084] focus:outline-none focus:border-[#1F1C18]"
                   />
                   <button
                     type="submit"
                     disabled={submitting || !newTaskTitle.trim()}
-                    className="h-[38px] px-4 rounded-full bg-[#1F1D1A] text-white text-[12.5px] font-medium disabled:opacity-45 cursor-pointer"
+                    className="h-[38px] px-4 rounded-full bg-[#1F1C18] text-white text-[12.5px] font-medium disabled:opacity-45 cursor-pointer"
                   >
                     {submitting ? "..." : "添加"}
                   </button>
@@ -294,12 +294,12 @@ export function MatterDrawer({
 
               {/* Context Log Timeline */}
               <section>
-                <h3 className="text-[12.5px] font-semibold text-[#68625B] mb-3">
+                <h3 className="text-[12.5px] font-semibold text-[#635B52] mb-3">
                   脉络时间线 · Context Log
                 </h3>
                 <div className="space-y-3.5 border-l-2 border-[#EFECE6] pl-4 ml-1.5">
                   {matterLogs.length === 0 ? (
-                    <div className="text-[13px] text-[#9E978E]">
+                    <div className="text-[13px] text-[#9A9084]">
                       暂无脉络记录
                     </div>
                   ) : (
@@ -309,7 +309,7 @@ export function MatterDrawer({
                           className="absolute -left-[21px] top-1.5 w-2 h-2 rounded-full"
                           style={{ background: mc.color }}
                         />
-                        <div className="tabular text-[11.5px] text-[#9E978E]">
+                        <div className="tabular text-[11.5px] text-[#9A9084]">
                           {formatShortDateTime(log.created_at, timezone)}
                         </div>
                         <div className="text-[13.5px] text-[#3F3B36] mt-0.5 leading-relaxed">

@@ -1,33 +1,26 @@
-# Relay（中枢）— Google Antigravity 工程交付包
+# Dawn（晨光）· Personal AI Workspace
 
-本交付包包含个人 AI 原生事务中枢 **Relay（中枢）** 的完整产品需求、智能体架构、技术规范、数据库建表脚本、提示词与设计 Token。解压后即可直接交给 **Google Antigravity** 进行分阶段开发。
+**Dawn（晨光）** 是一个 AI 原生个人工作台，融合「晨光手账 Pro」的温润纸感美学、7 态黑曜石灵动岛（Dynamic Island）、等待雷达、事项脉络与 Gemini 双模型（Helium / Neon）智能调度。
 
-## 目录结构
+## 核心能力
 
-```text
-relay-antigravity-pack/
-├── README.md                           # 本说明文档
-├── ANTIGRAVITY_PROMPT.md               # 直接发给 Antigravity 的分阶段启动指令
-├── .env.local.example                  # 环境变量模板（含 Gemini Helium / Neon 模型配置）
-├── docs/
-│   ├── PRD_AND_AGENT_ARCH.md           # 产品需求文档 + 双轨混合智能体架构
-│   └── TRD_AND_API_SPEC.md             # 技术架构、API 契约、事务回滚与前端规范
-├── prompts/
-│   └── dispatcher-system-prompt.md     # 核心调度 Agent、催办话术与周报沉淀 Prompt + JSON Schema
-├── supabase/
-│   └── schema.sql                      # Supabase (PostgreSQL) 完整建表与 Realtime 脚本
-└── reference/
-    └── design-tokens.css               # UNSLOP 极简桌面视觉规范（暗色/浅色双主题 Token）
-```
+- **晨光手账 Pro**：暖象牙白画布（`#FAF6F0`）、3 档自然天光（晨曦 / 午后 / 傍晚，自动按北京时间切换）、今日闭环进度环与无压感卡片。
+- **7 态黑曜石灵动岛**：静默双岛、磁吸展开倾倒（`⌘K`）、Web Speech 语音聆听、Helium 流光思考、10 秒圆环撤销、歧义轻确认、岛内催办话术。
+- **深度 AI 闭环**：Helium 实时自然语言解析与微信催办话术；Neon 周报沉淀（严格排除取消项）、SOP 模板抽离、今日焦点智能推荐。
+- **多端同步与 PWA**：支持手机添加到主屏幕（PWA 副驾），基于 Supabase Realtime 实时同步，全站统一北京时间（`Asia/Shanghai`）。
 
-## 开工前 3 分钟准备
+## 品牌色板
 
-1. **Supabase 初始化**：
-   - 登录 [Supabase](https://supabase.com/) 创建免费项目。
-   - 打开 `SQL Editor`，将 `supabase/schema.sql` 完整粘贴并点击 **Run**。
-   - 在 `Project Settings -> API` 获取 `Project URL`、`anon key` 和 `service_role key`。
-2. **准备 Gemini API Key**：
-   - 准备好你的 Gemini API Key，并在 `.env.local` 中配置 `GEMINI_HELIUM_MODEL` 和 `GEMINI_NEON_MODEL`（如 Google AI Studio 中显示的具体 API Model ID 有后缀，只需改环境变量，无需改代码）。
-3. **导入 Google Antigravity**：
-   - 将整个 `relay-antigravity-pack` 目录作为工作区（或将其中的文件放入你的新建项目根目录），如你之前保存了确认好的高保真原型 HTML，建议一并放入 `reference/` 目录。
-   - 打开 `ANTIGRAVITY_PROMPT.md`，按 **Phase 1 → Phase 2 → Phase 3** 依次发送指令即可。
+| 颜色 | Hex | 用途 |
+| :--- | :--- | :--- |
+| Warm Terracotta | `#D46A43` | 主强调色、重点焦点、柔预警 |
+| Dawn Amber | `#E5A24B` | 晨曦天光、等待提示、变更涟漪 |
+| Sage Linen | `#6B7C6E` | 完成勾选、今日闭环进度环 |
+| Warm Ivory | `#FAF6F0` | 主画布与 PWA 图标底色 |
+| Charcoal Ink | `#1F1C18` | 衬线字标、主文字与灵动岛基色 |
+
+## 本地开发与部署
+
+1. 复制 `.env.local.example` 为 `.env.local`，填入 Supabase 与 Gemini 密钥（默认 `APP_TIMEZONE=Asia/Shanghai`）。
+2. 在 Supabase SQL Editor 执行 `supabase/schema.sql`。
+3. 运行 `npm install && npm run dev` 启动本地服务，或推送至 `main` 分支由 Vercel 自动构建部署。

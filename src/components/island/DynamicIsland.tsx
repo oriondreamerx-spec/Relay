@@ -96,7 +96,7 @@ const WAVE_BARS = [
 const THINKING_PHASES = [
   "Gemini Helium 正在解析实体与脉络…",
   "正在匹配关联事项与协作人…",
-  "正在写入晨光手账中枢…",
+  "正在写入晨光工作台…",
 ];
 
 function getIslandGeometry(mode: IslandMode): {
@@ -550,7 +550,7 @@ export function DynamicIsland({
   const currentTicker = compactTickers[tickerIdx % compactTickers.length];
 
   return (
-    <div className="di-wrapper" role="region" aria-label="Relay 灵动岛">
+    <div className="di-wrapper" role="region" aria-label="Dawn 灵动岛">
       {/* 主岛 */}
       <motion.div
         layout
@@ -605,7 +605,7 @@ export function DynamicIsland({
                       cy="11"
                       r="8.5"
                       fill="none"
-                      stroke="#5A8F7B"
+                      stroke="#6B7C6E"
                       strokeWidth="2.4"
                       strokeLinecap="round"
                       strokeDasharray={miniCirc}
@@ -696,7 +696,7 @@ export function DynamicIsland({
                   type="button"
                   disabled={!input.trim()}
                   onClick={() => void dispatchCommand(input)}
-                  className="px-3 py-1 rounded-full text-[12px] font-medium bg-white text-[#141417] hover:bg-white/90 disabled:opacity-40 shrink-0 cursor-pointer transition-opacity"
+                  className="px-3 py-1 rounded-full text-[12px] font-medium bg-white text-[#1A1714] hover:bg-white/90 disabled:opacity-40 shrink-0 cursor-pointer transition-opacity"
                 >
                   Helium 调度 ↵
                 </button>
@@ -750,7 +750,7 @@ export function DynamicIsland({
                   <button
                     type="button"
                     onClick={() => void dispatchCommand(voiceText)}
-                    className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-white text-[#141417] cursor-pointer"
+                    className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-white text-[#1A1714] cursor-pointer"
                   >
                     发送
                   </button>
@@ -796,7 +796,7 @@ export function DynamicIsland({
               className="h-[50px] px-4 flex items-center justify-between gap-3"
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-5 h-5 rounded-full bg-[#5A8F7B] flex items-center justify-center shrink-0">
+                <span className="w-5 h-5 rounded-full bg-[#6B7C6E] flex items-center justify-center shrink-0">
                   <svg
                     width="11"
                     height="11"
@@ -942,7 +942,7 @@ export function DynamicIsland({
                       }
                       className={`px-2 py-0.5 rounded-full cursor-pointer transition-colors ${
                         pingTone === "polite"
-                          ? "bg-white text-[#141417] font-medium"
+                          ? "bg-white text-[#1A1714] font-medium"
                           : "text-white/70 hover:text-white"
                       }`}
                     >
@@ -957,7 +957,7 @@ export function DynamicIsland({
                       }
                       className={`px-2 py-0.5 rounded-full cursor-pointer transition-colors ${
                         pingTone === "direct"
-                          ? "bg-white text-[#141417] font-medium"
+                          ? "bg-white text-[#1A1714] font-medium"
                           : "text-white/70 hover:text-white"
                       }`}
                     >
@@ -992,7 +992,7 @@ export function DynamicIsland({
                   type="button"
                   disabled={pingLoading || !pingFullText}
                   onClick={() => void handleCopyPing()}
-                  className="px-3.5 py-1.5 rounded-full text-[12px] font-medium bg-white text-[#141417] hover:bg-white/90 disabled:opacity-40 transition-colors cursor-pointer"
+                  className="px-3.5 py-1.5 rounded-full text-[12px] font-medium bg-white text-[#1A1714] hover:bg-white/90 disabled:opacity-40 transition-colors cursor-pointer"
                 >
                   一键复制
                 </button>
@@ -1011,7 +1011,7 @@ export function DynamicIsland({
               className="h-[50px] px-4 flex items-center justify-between gap-3"
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#C65D4B] shrink-0" />
+                <span className="w-2.5 h-2.5 rounded-full bg-[#D46A43] shrink-0" />
                 <span className="text-[12.5px] text-white/90 truncate">
                   {errorMsg || "操作未完成，请重试"}
                 </span>

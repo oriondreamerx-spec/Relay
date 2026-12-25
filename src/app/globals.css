@@ -1,60 +1,69 @@
 @import "tailwindcss";
 
 /* ============================================================
- * Relay · 晨光手账 Pro（iPhone 灵动岛旗舰版）
- * 暖瓷纸张与自然天光系统 · 1:1 视觉底座
+ * Dawn（晨光）· Personal AI Workspace
+ * Morning Journal Pro · 暖象牙纸感画布与自然天光系统
+ * Brand Palette: #D46A43 / #E5A24B / #6B7C6E / #FAF6F0 / #1F1C18
  * ============================================================ */
 
 :root {
-  --bg-canvas: #FAF8F4;
+  /* 官方 5 大核心品牌色 */
+  --dawn-terracotta: #D46A43;
+  --dawn-amber: #E5A24B;
+  --dawn-sage: #6B7C6E;
+  --dawn-ivory: #FAF6F0;
+  --dawn-ink: #1F1C18;
+
+  /* 画布与卡片层 */
+  --bg-canvas: #FAF6F0;
   --bg-card: #FFFFFF;
-  --bg-card-soft: #F6F3ED;
-  --border-warm: rgba(31, 29, 26, 0.06);
-  --border-warm-strong: rgba(31, 29, 26, 0.12);
+  --bg-card-soft: #F4EFE6;
+  --border-warm: rgba(31, 28, 24, 0.068);
+  --border-warm-strong: rgba(31, 28, 24, 0.13);
 
-  --text-primary: #1F1D1A;
-  --text-secondary: #68625B;
-  --text-muted: #9E978E;
+  --text-primary: #1F1C18;
+  --text-secondary: #635B52;
+  --text-muted: #9A9084;
 
-  /* 莫兰迪自然色系 */
-  --morandi-sage: #5A8F7B;
-  --morandi-sage-bg: #EEF6F2;
-  --morandi-apricot: #D9824C;
-  --morandi-apricot-bg: #FDF2EA;
-  --morandi-blue: #5B7FA6;
+  /* 品牌对齐自然色系 */
+  --morandi-sage: #6B7C6E;
+  --morandi-sage-bg: #EEF3EF;
+  --morandi-apricot: #E5A24B;
+  --morandi-apricot-bg: #FDF4E6;
+  --morandi-blue: #6286A8;
   --morandi-blue-bg: #EEF4FA;
   --morandi-lavender: #8B7AA8;
   --morandi-lavender-bg: #F4F0F9;
-  --morandi-terra: #C65D4B;
-  --morandi-terra-bg: #FCEEEB;
+  --morandi-terra: #D46A43;
+  --morandi-terra-bg: #FBEFE9;
 
-  /* 苹果式多层弥散阴影 */
-  --shadow-card: 0 1px 2px rgba(28, 25, 23, 0.025), 0 8px 24px -4px rgba(28, 25, 23, 0.045);
-  --shadow-card-hover: 0 4px 10px rgba(28, 25, 23, 0.04), 0 18px 38px -6px rgba(28, 25, 23, 0.085);
+  /* 温润弥散阴影 */
+  --shadow-card: 0 1px 2px rgba(31, 28, 24, 0.03), 0 10px 28px -10px rgba(72, 54, 34, 0.08);
+  --shadow-card-hover: 0 4px 12px rgba(31, 28, 24, 0.04), 0 18px 36px -12px rgba(72, 54, 34, 0.13);
 
-  /* 默认天光：晨曦（暖杏淡金） */
-  --ambient-1: rgba(246, 188, 134, 0.30);
-  --ambient-2: rgba(252, 224, 182, 0.24);
-  --mood-accent: #D9824C;
-  --mood-accent-soft: #FDF2EA;
+  /* 默认天光：晨曦（晨琥珀 + 暖陶红） */
+  --ambient-1: rgba(229, 162, 75, 0.24);
+  --ambient-2: rgba(212, 106, 67, 0.14);
+  --mood-accent: #D46A43;
+  --mood-accent-soft: #FBEFE9;
 
   /* 灵动岛弹簧曲线 */
   --spring: cubic-bezier(0.32, 1.38, 0.56, 1);
   --smooth: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* 午后（晴空浅蓝） */
+/* 午后（晴空浅蓝 + 晨琥珀） */
 [data-light="afternoon"] {
-  --ambient-1: rgba(148, 196, 238, 0.28);
-  --ambient-2: rgba(198, 226, 248, 0.22);
-  --mood-accent: #5B7FA6;
+  --ambient-1: rgba(132, 169, 198, 0.24);
+  --ambient-2: rgba(229, 162, 75, 0.14);
+  --mood-accent: #6286A8;
   --mood-accent-soft: #EEF4FA;
 }
 
-/* 傍晚（微紫晚霞） */
+/* 傍晚（暖陶红 + 暮紫晚霞） */
 [data-light="evening"] {
-  --ambient-1: rgba(188, 162, 226, 0.28);
-  --ambient-2: rgba(236, 190, 184, 0.22);
+  --ambient-1: rgba(212, 106, 67, 0.21);
+  --ambient-2: rgba(154, 122, 164, 0.18);
   --mood-accent: #8B7AA8;
   --mood-accent-soft: #F4F0F9;
 }
@@ -75,7 +84,7 @@ body {
 }
 
 .font-serif-journal {
-  font-family: "Noto Serif SC", "Songti SC", "STSong", "Georgia", "Times New Roman", serif;
+  font-family: "Playfair Display", "Noto Serif SC", "Songti SC", "STSong", Georgia, "Times New Roman", serif;
 }
 
 .tabular {
@@ -88,7 +97,7 @@ body {
   inset: 0;
   pointer-events: none;
   z-index: 1;
-  opacity: 0.032;
+  opacity: 0.03;
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
@@ -119,16 +128,16 @@ body {
   border-color: var(--border-warm-strong);
 }
 
-/* 暖光高亮脉冲反馈 */
+/* 暖光高亮脉冲反馈（Dawn Amber） */
 @keyframes warmRipple {
   0% {
-    box-shadow: 0 0 0 0 rgba(217, 130, 76, 0.36), var(--shadow-card);
+    box-shadow: 0 0 0 0 rgba(229, 162, 75, 0.42), var(--shadow-card);
   }
   50% {
-    box-shadow: 0 0 0 7px rgba(217, 130, 76, 0.14), var(--shadow-card-hover);
+    box-shadow: 0 0 0 7px rgba(229, 162, 75, 0.16), var(--shadow-card-hover);
   }
   100% {
-    box-shadow: 0 0 0 0 rgba(217, 130, 76, 0), var(--shadow-card);
+    box-shadow: 0 0 0 0 rgba(229, 162, 75, 0), var(--shadow-card);
   }
 }
 
@@ -136,7 +145,7 @@ body {
   animation: warmRipple 1.25s var(--smooth);
 }
 
-/* 质感弹性复选框 */
+/* 质感弹性复选框（Sage Linen） */
 .tactile-check {
   appearance: none;
   -webkit-appearance: none;
@@ -153,15 +162,15 @@ body {
 }
 
 .tactile-check:hover {
-  border-color: var(--morandi-sage);
+  border-color: var(--dawn-sage);
   transform: scale(1.07);
 }
 
 .tactile-check:checked {
-  background-color: var(--morandi-sage);
-  border-color: var(--morandi-sage);
+  background-color: var(--dawn-sage);
+  border-color: var(--dawn-sage);
   transform: scale(1.08);
-  box-shadow: 0 0 0 4px rgba(90, 143, 123, 0.16);
+  box-shadow: 0 0 0 4px rgba(107, 124, 110, 0.18);
 }
 
 .tactile-check::after {
@@ -179,7 +188,7 @@ body {
   transform: rotate(-45deg) scale(1);
 }
 
-/* 勾选淡金/鼠尾草微光粒绽放 */
+/* 勾选晨光微粒绽放 */
 .sparkle-dot {
   position: fixed;
   width: 5px;
@@ -208,11 +217,11 @@ body {
 
 /* 右侧毛玻璃抽屉 */
 .drawer-panel {
-  background: rgba(255, 255, 255, 0.90);
+  background: rgba(252, 249, 244, 0.90);
   backdrop-filter: blur(26px);
   -webkit-backdrop-filter: blur(26px);
-  border-left: 1px solid rgba(31, 29, 26, 0.07);
-  box-shadow: -20px 0 56px rgba(31, 29, 26, 0.09);
+  border-left: 1px solid rgba(31, 28, 24, 0.08);
+  box-shadow: -20px 0 56px rgba(31, 28, 24, 0.10);
 }
 
 /* ==================== iPhone 黑曜石灵动岛系统 ==================== */
@@ -233,13 +242,13 @@ body {
 .di-main {
   pointer-events: auto;
   position: relative;
-  background: #141417;
-  color: #F5F5F7;
+  background: #1A1714;
+  color: #FAF6F0;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.04),
-    0 18px 44px -8px rgba(15, 14, 12, 0.36),
-    0 4px 14px rgba(15, 14, 12, 0.18);
+    inset 0 1px 0 rgba(255, 250, 242, 0.15),
+    inset 0 -1px 0 rgba(255, 250, 242, 0.04),
+    0 22px 48px -12px rgba(24, 20, 15, 0.42),
+    0 6px 16px -4px rgba(24, 20, 15, 0.24);
   overflow: hidden;
 }
 
@@ -249,25 +258,25 @@ body {
   width: 48px;
   height: 48px;
   border-radius: 9999px;
-  background: #141417;
-  color: #F5F5F7;
+  background: #1A1714;
+  color: #FAF6F0;
   display: flex;
   align-items: center;
   justify-content: center;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    0 14px 32px -6px rgba(15, 14, 12, 0.34);
+    inset 0 1px 0 rgba(255, 250, 242, 0.15),
+    0 14px 32px -6px rgba(24, 20, 15, 0.36);
   cursor: pointer;
   flex-shrink: 0;
 }
 
-/* Gemini 呼吸微光球 */
+/* Dawn 呼吸微光球 */
 .gemini-orb {
   width: 14px;
   height: 14px;
   border-radius: 9999px;
-  background: conic-gradient(from 0deg, #60A5FA, #C084FC, #F59E0B, #34D399, #60A5FA);
-  box-shadow: 0 0 10px rgba(168, 85, 247, 0.55);
+  background: conic-gradient(from 0deg, #D46A43, #E5A24B, #6B7C6E, #FAF6F0, #D46A43);
+  box-shadow: 0 0 10px rgba(229, 162, 75, 0.55);
   animation: orbSpin 4.5s linear infinite;
   flex-shrink: 0;
 }
@@ -290,14 +299,14 @@ body {
   content: "";
   position: absolute;
   inset: -140%;
-  background: conic-gradient(from 0deg, #38BDF8, #818CF8, #E879F9, #FBBF24, #34D399, #38BDF8);
+  background: conic-gradient(from 0deg, #D46A43, #E5A24B, #F4D5A0, #6B7C6E, #D46A43);
   animation: orbSpin 2.2s linear infinite;
 }
 
 .di-thinking-inner {
   position: relative;
   z-index: 1;
-  background: #141417;
+  background: #1A1714;
   border-radius: 9999px;
   width: 100%;
   height: 100%;
@@ -323,11 +332,11 @@ body {
 
 /* 手机端顶部真机灵动岛 */
 .phone-di {
-  background: #0A0A0C;
-  color: #FFFFFF;
+  background: #1A1714;
+  color: #FAF6F0;
   border-radius: 9999px;
   transition: all 0.42s var(--spring);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 4px 14px rgba(24, 20, 15, 0.28);
 }
 
 ::-webkit-scrollbar {
@@ -338,6 +347,6 @@ body {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(31, 29, 26, 0.12);
+  background: rgba(31, 28, 24, 0.13);
   border-radius: 99px;
 }

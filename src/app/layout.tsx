@@ -2,13 +2,17 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Relay · 晨光手账 Pro",
-  description: "AI 原生个人事务中枢：晨光手账、7 态灵动岛、等待雷达与事项脉络",
+  title: "Dawn · 晨光个人工作台",
+  description: "Personal AI Workspace",
   manifest: "/manifest.json",
+  icons: {
+    icon: "/icon.svg",
+    apple: "/icons/apple-touch-icon.png",
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "Relay",
+    title: "Dawn",
   },
 };
 
@@ -17,16 +21,21 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 1,
   userScalable: false,
-  themeColor: "#FAF8F4",
+  themeColor: "#FAF6F0",
 };
 
 const lightInitScript = `
 (function() {
   try {
-    var saved = localStorage.getItem('relay-light-mood');
+    var saved = localStorage.getItem('dawn-light-mood') || localStorage.getItem('relay-light-mood');
     var mood = saved;
     if (mood !== 'morning' && mood !== 'afternoon' && mood !== 'evening') {
-      var h = new Date().getHours();
+      var h = (new Date().getUTCHours() + 8) % 24;
+      try {
+        var fmt = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Shanghai', hour: '2-digit', hourCycle: 'h23' });
+        var parsed = parseInt(fmt.format(new Date()), 10);
+        if (!isNaN(parsed)) h = parsed % 24;
+      } catch (e2) {}
       mood = (h >= 5 && h < 12) ? 'morning' : (h >= 12 && h < 18 ? 'afternoon' : 'evening');
     }
     document.documentElement.setAttribute('data-light', mood);

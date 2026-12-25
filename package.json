@@ -1,5 +1,6 @@
 {
-  "name": "relay-workbench",
+  "name": "dawn-workspace",
+  "description": "Dawn（晨光）· Personal AI Workspace",
   "version": "1.0.0",
   "private": true,
   "scripts": {

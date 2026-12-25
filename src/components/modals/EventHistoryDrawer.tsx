@@ -41,7 +41,7 @@ export function EventHistoryDrawer({
           onClick={(e) => {
             if (e.target === e.currentTarget) onClose();
           }}
-          className="fixed inset-0 z-40 bg-[#1F1D1A]/15"
+          className="fixed inset-0 z-40 bg-[#1F1C18]/15"
         >
           <motion.aside
             initial={{ x: "100%" }}
@@ -50,19 +50,19 @@ export function EventHistoryDrawer({
             transition={{ type: "spring", stiffness: 360, damping: 34 }}
             className="drawer-panel fixed top-0 right-0 h-full w-full max-w-[440px] flex flex-col"
           >
-            <div className="px-6 py-5 border-b border-[rgba(31,29,26,0.06)] flex items-center justify-between shrink-0">
+            <div className="px-6 py-5 border-b border-[rgba(31,28,24,0.06)] flex items-center justify-between shrink-0">
               <div>
-                <h2 className="font-serif-journal text-[17px] font-semibold text-[#1F1D1A]">
+                <h2 className="font-serif-journal text-[17px] font-semibold text-[#1F1C18]">
                   调度日志与撤销历史
                 </h2>
-                <p className="text-[12px] text-[#9E978E] mt-0.5 tabular">
+                <p className="text-[12px] text-[#9A9084] mt-0.5 tabular">
                   最近 {events.length} 次 Omni-Stream 变更，支持随时事务回滚
                 </p>
               </div>
               <button
                 type="button"
                 onClick={onClose}
-                className="text-[13px] text-[#9E978E] hover:text-[#1F1D1A] px-2 py-1 cursor-pointer"
+                className="text-[13px] text-[#9A9084] hover:text-[#1F1C18] px-2 py-1 cursor-pointer"
               >
                 关闭
               </button>
@@ -70,39 +70,39 @@ export function EventHistoryDrawer({
 
             <div className="flex-1 overflow-y-auto px-6 py-5 space-y-3 pb-24">
               {events.length === 0 ? (
-                <div className="py-12 text-center text-[13px] text-[#9E978E]">
+                <div className="py-12 text-center text-[13px] text-[#9A9084]">
                   暂无调度历史记录
                 </div>
               ) : (
                 events.map((ev) => (
                   <div
                     key={ev.id}
-                    className={`p-4 rounded-[16px] bg-[#FAF8F4]/85 border border-[rgba(31,29,26,0.05)] space-y-2 ${
+                    className={`p-4 rounded-[16px] bg-[#FAF6F0]/85 border border-[rgba(31,28,24,0.05)] space-y-2 ${
                       ev.is_reverted ? "opacity-55" : ""
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="tabular text-[11.5px] text-[#9E978E]">
+                      <span className="tabular text-[11.5px] text-[#9A9084]">
                         {formatShortDateTime(ev.created_at, timezone)}
                       </span>
                       {ev.is_reverted ? (
-                        <span className="text-[11px] px-2 py-0.5 rounded-full bg-[#EFECE5] text-[#68625B]">
+                        <span className="text-[11px] px-2 py-0.5 rounded-full bg-[#EFECE5] text-[#635B52]">
                           已撤销
                         </span>
                       ) : (
                         <button
                           type="button"
                           onClick={() => void onUndoEvent(ev.id)}
-                          className="text-[11.5px] px-2.5 py-0.5 rounded-full bg-white border border-[rgba(31,29,26,0.08)] text-[#1F1D1A] hover:border-[#D9824C] hover:text-[#D9824C] transition-colors cursor-pointer"
+                          className="text-[11.5px] px-2.5 py-0.5 rounded-full bg-white border border-[rgba(31,28,24,0.08)] text-[#1F1C18] hover:border-[#E5A24B] hover:text-[#E5A24B] transition-colors cursor-pointer"
                         >
                           撤销此次变更
                         </button>
                       )}
                     </div>
-                    <div className="text-[13.5px] font-medium text-[#1F1D1A]">
+                    <div className="text-[13.5px] font-medium text-[#1F1C18]">
                       {ev.ai_summary || "工作台状态更新"}
                     </div>
-                    <div className="text-[12px] text-[#68625B] line-clamp-2">
+                    <div className="text-[12px] text-[#635B52] line-clamp-2">
                       原句：{ev.raw_input}
                     </div>
                   </div>

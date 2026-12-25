@@ -199,14 +199,14 @@ export function OverviewView({
       <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 mb-9">
         <div className="space-y-2 max-w-[650px]">
           <div className="flex items-baseline gap-3.5 flex-wrap">
-            <h1 className="font-serif-journal text-[30px] sm:text-[34px] font-semibold tracking-tight text-[#1F1D1A]">
+            <h1 className="font-serif-journal text-[30px] sm:text-[34px] font-semibold tracking-tight text-[#1F1C18]">
               {greeting}
             </h1>
-            <span className="font-serif-journal tabular text-[16px] text-[#9E978E]">
+            <span className="font-serif-journal tabular text-[16px] text-[#9A9084]">
               {dateLabel}
             </span>
           </div>
-          <p className="text-[14.5px] leading-relaxed text-[#68625B]">
+          <p className="text-[14.5px] leading-relaxed text-[#635B52]">
             {scheduled.length > 0 && firstScheduledTime ? (
               <>
                 今日 {firstScheduledTime} 有「{scheduled[0].title}」，
@@ -217,7 +217,7 @@ export function OverviewView({
             {urgentWaitingCount > 0 ? (
               <>
                 另有{" "}
-                <span className="text-[#1F1D1A] font-semibold tabular">
+                <span className="text-[#1F1C18] font-semibold tabular">
                   {urgentWaitingCount}
                 </span>{" "}
                 件等待超期事项建议顺手戳一下。
@@ -225,7 +225,7 @@ export function OverviewView({
             ) : allWaiting.length > 0 ? (
               <>
                 当前有{" "}
-                <span className="text-[#1F1D1A] font-semibold tabular">
+                <span className="text-[#1F1C18] font-semibold tabular">
                   {allWaiting.length}
                 </span>{" "}
                 件外部协作与审批正在流转中。
@@ -258,7 +258,7 @@ export function OverviewView({
                 cy="32"
                 r="26"
                 fill="none"
-                stroke="#5A8F7B"
+                stroke="#6B7C6E"
                 strokeWidth="5.5"
                 strokeLinecap="round"
                 strokeDasharray={circ}
@@ -266,15 +266,15 @@ export function OverviewView({
                 className="ring-spring"
               />
             </svg>
-            <span className="absolute tabular text-[13px] font-semibold text-[#1F1D1A]">
+            <span className="absolute tabular text-[13px] font-semibold text-[#1F1C18]">
               {doneCount}/{totalCount}
             </span>
           </div>
           <div>
-            <div className="text-[13.5px] font-semibold text-[#1F1D1A]">
+            <div className="text-[13.5px] font-semibold text-[#1F1C18]">
               今日闭环
             </div>
-            <div className="text-[12px] text-[#9E978E] mt-0.5 tabular">
+            <div className="text-[12px] text-[#9A9084] mt-0.5 tabular">
               {totalCount === 0
                 ? "暂未设定今日焦点"
                 : doneCount >= totalCount
@@ -300,7 +300,7 @@ export function OverviewView({
                 className="w-2 h-2 rounded-full"
                 style={{ background: "var(--mood-accent)" }}
               />
-              <h2 className="font-serif-journal text-[16.5px] font-semibold text-[#1F1D1A]">
+              <h2 className="font-serif-journal text-[16.5px] font-semibold text-[#1F1C18]">
                 今日焦点与日程
               </h2>
             </div>
@@ -321,7 +321,7 @@ export function OverviewView({
           <div className="space-y-2 flex-1">
             {todayTasks.length === 0 ? (
               <div className="py-10 text-center space-y-2">
-                <p className="text-[13.5px] text-[#9E978E]">
+                <p className="text-[13.5px] text-[#9A9084]">
                   今日焦点还是空的，按 ⌘K 轻声说一句，或让 Neon 从待办池为你挑选 3 项
                 </p>
               </div>
@@ -338,7 +338,7 @@ export function OverviewView({
                 return (
                   <div
                     key={t.id}
-                    className={`group flex items-center justify-between gap-3 px-3.5 py-3 rounded-[15px] hover:bg-[#FAF8F4] transition-all ${
+                    className={`group flex items-center justify-between gap-3 px-3.5 py-3 rounded-[15px] hover:bg-[#FAF6F0] transition-all ${
                       isDone ? "opacity-55" : ""
                     }`}
                   >
@@ -361,33 +361,33 @@ export function OverviewView({
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
                           {timeLabel && (
-                            <span className="tabular text-[12px] font-semibold px-2.5 py-0.5 rounded-full bg-[#FDF2EA] text-[#D9824C]">
+                            <span className="tabular text-[12px] font-semibold px-2.5 py-0.5 rounded-full bg-[#FDF4E6] text-[#E5A24B]">
                               {timeLabel}
                             </span>
                           )}
                           <span
                             className={`text-[14.5px] truncate ${
                               isDone
-                                ? "line-through text-[#9E978E]"
-                                : "font-medium text-[#1F1D1A]"
+                                ? "line-through text-[#9A9084]"
+                                : "font-medium text-[#1F1C18]"
                             }`}
                           >
                             {t.title}
                           </span>
                           {countdown && (
-                            <span className="tabular text-[11.5px] text-[#9E978E]">
+                            <span className="tabular text-[11.5px] text-[#9A9084]">
                               {countdown}
                             </span>
                           )}
                         </div>
                         <div className="flex items-center gap-2 mt-1 flex-wrap">
                           {matterName && (
-                            <span className="text-[11.5px] px-2 py-0.5 rounded-full bg-[#F5F2EC] text-[#68625B]">
+                            <span className="text-[11.5px] px-2 py-0.5 rounded-full bg-[#F5F2EC] text-[#635B52]">
                               {matterName}
                             </span>
                           )}
                           {stagnantDays >= 4 && !isDone && (
-                            <span className="tabular text-[11.5px] px-2 py-0.5 rounded-full bg-[#FCEEEB] text-[#C65D4B] font-medium">
+                            <span className="tabular text-[11.5px] px-2 py-0.5 rounded-full bg-[#FBEFE9] text-[#D46A43] font-medium">
                               滞留 {stagnantDays} 天
                             </span>
                           )}
@@ -409,7 +409,7 @@ export function OverviewView({
                         <button
                           type="button"
                           onClick={() => onToggleFocus(t)}
-                          className="opacity-0 group-hover:opacity-100 text-[11.5px] text-[#9E978E] hover:text-[#1F1D1A] px-2 py-1 transition-opacity cursor-pointer"
+                          className="opacity-0 group-hover:opacity-100 text-[11.5px] text-[#9A9084] hover:text-[#1F1C18] px-2 py-1 transition-opacity cursor-pointer"
                         >
                           取消置顶
                         </button>
@@ -432,14 +432,14 @@ export function OverviewView({
           <div className="flex items-center justify-between mb-5">
             <div className="flex items-center gap-2.5">
               <span className="w-2 h-2 rounded-full bg-[#8B7AA8]" />
-              <h2 className="font-serif-journal text-[16.5px] font-semibold text-[#1F1D1A]">
+              <h2 className="font-serif-journal text-[16.5px] font-semibold text-[#1F1C18]">
                 等待与轻催办
               </h2>
             </div>
             <button
               type="button"
               onClick={onSwitchToWaiting}
-              className="text-[12.5px] text-[#68625B] hover:text-[#1F1D1A] cursor-pointer"
+              className="text-[12.5px] text-[#635B52] hover:text-[#1F1C18] cursor-pointer"
             >
               全部 {allWaiting.length} 项 →
             </button>
@@ -447,7 +447,7 @@ export function OverviewView({
 
           <div className="space-y-2.5 flex-1">
             {allWaiting.length === 0 ? (
-              <div className="py-10 text-center text-[13px] text-[#9E978E]">
+              <div className="py-10 text-center text-[13px] text-[#9A9084]">
                 目前没有挂起等待的事项
               </div>
             ) : (
@@ -460,15 +460,15 @@ export function OverviewView({
                 );
                 const dayColor =
                   waitingDays >= 4
-                    ? "#C65D4B"
+                    ? "#D46A43"
                     : waitingDays >= 2
-                    ? "#D9824C"
-                    : "#9E978E";
+                    ? "#E5A24B"
+                    : "#9A9084";
 
                 return (
                   <div
                     key={t.id}
-                    className="p-3.5 rounded-[16px] bg-[#FAF8F4]/80 hover:bg-[#FAF8F4] border border-[rgba(31,29,26,0.03)] transition-colors"
+                    className="p-3.5 rounded-[16px] bg-[#FAF6F0]/80 hover:bg-[#FAF6F0] border border-[rgba(31,28,24,0.03)] transition-colors"
                   >
                     <div className="flex items-center justify-between gap-2.5">
                       <div className="flex items-center gap-3 min-w-0">
@@ -479,10 +479,10 @@ export function OverviewView({
                           {getInitial(personName)}
                         </div>
                         <div className="min-w-0">
-                          <div className="text-[14px] font-medium text-[#1F1D1A] truncate">
+                          <div className="text-[14px] font-medium text-[#1F1C18] truncate">
                             {t.title}
                           </div>
-                          <div className="text-[12px] text-[#9E978E] mt-0.5 tabular">
+                          <div className="text-[12px] text-[#9A9084] mt-0.5 tabular">
                             {personName} ·{" "}
                             <span
                               className="font-medium"
@@ -497,14 +497,14 @@ export function OverviewView({
                         <button
                           type="button"
                           onClick={() => onOpenPing(t, personName)}
-                          className="px-2.5 py-1 rounded-full text-[11.5px] bg-white border border-[rgba(31,29,26,0.08)] text-[#1F1D1A] hover:border-[#D9824C] hover:text-[#D9824C] transition-colors cursor-pointer"
+                          className="px-2.5 py-1 rounded-full text-[11.5px] bg-white border border-[rgba(31,28,24,0.08)] text-[#1F1C18] hover:border-[#E5A24B] hover:text-[#E5A24B] transition-colors cursor-pointer"
                         >
                           催办话术
                         </button>
                         <button
                           type="button"
                           onClick={() => onReceiveProgress(t)}
-                          className="px-2.5 py-1 rounded-full text-[11.5px] text-[#5A8F7B] bg-[#EEF6F2] hover:opacity-85 transition-opacity cursor-pointer"
+                          className="px-2.5 py-1 rounded-full text-[11.5px] text-[#6B7C6E] bg-[#EEF3EF] hover:opacity-85 transition-opacity cursor-pointer"
                         >
                           收到推进
                         </button>
@@ -523,22 +523,22 @@ export function OverviewView({
         <section>
           <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
             <div className="flex items-baseline gap-2.5">
-              <h2 className="font-serif-journal text-[17.5px] font-semibold text-[#1F1D1A]">
+              <h2 className="font-serif-journal text-[17.5px] font-semibold text-[#1F1C18]">
                 全局事项画廊
               </h2>
-              <span className="tabular text-[13px] text-[#9E978E]">
+              <span className="tabular text-[13px] text-[#9A9084]">
                 {activeMatters.length} 个进行中
               </span>
             </div>
             <div className="flex items-center gap-2">
-              <div className="flex items-center p-0.5 rounded-full bg-white/80 border border-[rgba(31,29,26,0.06)] text-[12px]">
+              <div className="flex items-center p-0.5 rounded-full bg-white/80 border border-[rgba(31,28,24,0.06)] text-[12px]">
                 <button
                   type="button"
                   onClick={() => setMatterFilter("all")}
                   className={`px-3 py-1 rounded-full transition-all cursor-pointer ${
                     matterFilter === "all"
-                      ? "bg-[#1F1D1A] text-white font-medium"
-                      : "text-[#68625B]"
+                      ? "bg-[#1F1C18] text-white font-medium"
+                      : "text-[#635B52]"
                   }`}
                 >
                   全部进行中
@@ -548,8 +548,8 @@ export function OverviewView({
                   onClick={() => setMatterFilter("overdue")}
                   className={`px-3 py-1 rounded-full transition-all cursor-pointer ${
                     matterFilter === "overdue"
-                      ? "bg-[#1F1D1A] text-white font-medium"
-                      : "text-[#68625B]"
+                      ? "bg-[#1F1C18] text-white font-medium"
+                      : "text-[#635B52]"
                   }`}
                 >
                   按滞留优先
@@ -558,7 +558,7 @@ export function OverviewView({
               <button
                 type="button"
                 onClick={() => setNewMatterOpen((v) => !v)}
-                className="px-3 py-1.5 rounded-full text-[12px] font-medium bg-white/85 hover:bg-white border border-[rgba(31,29,26,0.08)] text-[#1F1D1A] transition-colors cursor-pointer"
+                className="px-3 py-1.5 rounded-full text-[12px] font-medium bg-white/85 hover:bg-white border border-[rgba(31,28,24,0.08)] text-[#1F1C18] transition-colors cursor-pointer"
               >
                 + 新建事项
               </button>
@@ -576,13 +576,13 @@ export function OverviewView({
                 value={newMatterTitle}
                 onChange={(e) => setNewMatterTitle(e.target.value)}
                 placeholder="输入新事项名称（例如：年度总结大会）"
-                className="flex-1 min-w-[200px] h-[38px] px-4 rounded-full bg-[#FAF8F4] border border-[rgba(31,29,26,0.08)] text-[13px] text-[#1F1D1A] focus:outline-none focus:border-[#1F1D1A]"
+                className="flex-1 min-w-[200px] h-[38px] px-4 rounded-full bg-[#FAF6F0] border border-[rgba(31,28,24,0.08)] text-[13px] text-[#1F1C18] focus:outline-none focus:border-[#1F1C18]"
               />
               {templates.length > 0 && (
                 <select
                   value={selectedTemplateId}
                   onChange={(e) => setSelectedTemplateId(e.target.value)}
-                  className="h-[38px] px-3.5 rounded-full bg-[#FAF8F4] border border-[rgba(31,29,26,0.08)] text-[12.5px] text-[#4E4A45] focus:outline-none"
+                  className="h-[38px] px-3.5 rounded-full bg-[#FAF6F0] border border-[rgba(31,28,24,0.08)] text-[12.5px] text-[#4E4A45] focus:outline-none"
                 >
                   <option value="">不套用模板</option>
                   {templates.map((tpl) => (
@@ -595,14 +595,14 @@ export function OverviewView({
               <button
                 type="submit"
                 disabled={creatingMatter || !newMatterTitle.trim()}
-                className="h-[38px] px-4 rounded-full bg-[#1F1D1A] text-white text-[12.5px] font-medium disabled:opacity-45 cursor-pointer"
+                className="h-[38px] px-4 rounded-full bg-[#1F1C18] text-white text-[12.5px] font-medium disabled:opacity-45 cursor-pointer"
               >
                 {creatingMatter ? "创建中..." : "确认创建"}
               </button>
               <button
                 type="button"
                 onClick={() => setNewMatterOpen(false)}
-                className="h-[38px] px-3 rounded-full text-[12px] text-[#9E978E] hover:text-[#1F1D1A] cursor-pointer"
+                className="h-[38px] px-3 rounded-full text-[12px] text-[#9A9084] hover:text-[#1F1C18] cursor-pointer"
               >
                 取消
               </button>
@@ -610,7 +610,7 @@ export function OverviewView({
           )}
 
           {visibleMatters.length === 0 ? (
-            <div className="pebble-card p-10 text-center text-[13.5px] text-[#9E978E]">
+            <div className="pebble-card p-10 text-center text-[13.5px] text-[#9A9084]">
               {matterFilter === "overdue"
                 ? "太棒了，当前没有超过 3 天滞留的事项"
                 : "暂无进行中的事项，按 ⌘K 倾倒任务会自动帮你归类建项"}
@@ -646,11 +646,11 @@ export function OverviewView({
                             className="w-2.5 h-2.5 rounded-full shrink-0"
                             style={{ background: mc.color }}
                           />
-                          <h3 className="text-[15.5px] font-semibold text-[#1F1D1A] truncate">
+                          <h3 className="text-[15.5px] font-semibold text-[#1F1C18] truncate">
                             {m.title}
                           </h3>
                         </div>
-                        <span className="tabular text-[12px] text-[#9E978E] shrink-0">
+                        <span className="tabular text-[12px] text-[#9A9084] shrink-0">
                           {mDone}/{mTasks.length}
                         </span>
                       </div>
@@ -664,7 +664,7 @@ export function OverviewView({
 
                       <ul className="space-y-2.5">
                         {preview.length === 0 ? (
-                          <li className="text-[13px] text-[#9E978E]">
+                          <li className="text-[13px] text-[#9A9084]">
                             {mTasks.length > 0 ? "全部步骤已完成" : "暂无子任务"}
                           </li>
                         ) : (
@@ -679,7 +679,7 @@ export function OverviewView({
                                   style={{
                                     background:
                                       t.status === "waiting"
-                                        ? "#D9824C"
+                                        ? "#E5A24B"
                                         : "#D5CFC6",
                                   }}
                                 />
@@ -692,7 +692,7 @@ export function OverviewView({
                                     e.stopPropagation();
                                     onToggleFocus(t);
                                   }}
-                                  className="opacity-0 group-hover/item:opacity-100 shrink-0 text-[11px] px-2 py-0.5 rounded-full bg-[#FAF8F4] border border-[rgba(31,29,26,0.08)] text-[#68625B] hover:text-[#1F1D1A] transition-opacity cursor-pointer"
+                                  className="opacity-0 group-hover/item:opacity-100 shrink-0 text-[11px] px-2 py-0.5 rounded-full bg-[#FAF6F0] border border-[rgba(31,28,24,0.08)] text-[#635B52] hover:text-[#1F1C18] transition-opacity cursor-pointer"
                                 >
                                   ↑ 置顶今日
                                 </button>
@@ -703,11 +703,11 @@ export function OverviewView({
                       </ul>
                     </div>
 
-                    <div className="pt-4 mt-4 border-t border-[rgba(31,29,26,0.045)] flex items-center justify-between text-[12px]">
-                      <span className="text-[#9E978E]">
+                    <div className="pt-4 mt-4 border-t border-[rgba(31,28,24,0.045)] flex items-center justify-between text-[12px]">
+                      <span className="text-[#9A9084]">
                         {remain > 0 ? `+ 还有 ${remain} 项` : "展开全部与脉络"}
                       </span>
-                      <span className="text-[#68625B]">↗</span>
+                      <span className="text-[#635B52]">↗</span>
                     </div>
                   </div>
                 );

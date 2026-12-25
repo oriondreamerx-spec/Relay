@@ -11,6 +11,7 @@ import type {
 } from "@/types/relay";
 import { calcDaysSince, formatTimeHM, isSameDayInTimezone } from "@/lib/date";
 import { burstSparkles } from "@/lib/morandi";
+import { DawnLogo } from "@/components/brand/DawnLogo";
 
 interface MobileCopilotProps {
   tasks: Task[];
@@ -277,15 +278,13 @@ export function MobileCopilot({
   const chronologicalEvents = [...streamEvents].reverse().slice(-20);
 
   return (
-    <div className="h-dvh flex flex-col bg-[#FAF8F4] relative overflow-hidden">
+    <div className="h-dvh flex flex-col bg-[#FAF6F0] relative overflow-hidden">
       <div className="ambient-sunlight" />
       <div className="paper-grain" />
 
       {/* Top Bar + Compact Mobile Dynamic Island */}
-      <header className="relative z-20 pt-3 pb-2.5 px-4 bg-[#FAF8F4]/90 backdrop-blur-md border-b border-[rgba(31,29,26,0.05)] flex items-center justify-between min-h-[52px]">
-        <span className="font-serif-journal font-semibold text-[15px] text-[#1F1D1A]">
-          Relay
-        </span>
+      <header className="relative z-20 pt-3 pb-2.5 px-4 bg-[#FAF6F0]/90 backdrop-blur-md border-b border-[rgba(31,28,24,0.06)] flex items-center justify-between min-h-[52px]">
+        <DawnLogo variant="lockup" size={20} />
 
         {/* Top Dynamic Island Pill */}
         <div
@@ -317,20 +316,20 @@ export function MobileCopilot({
             </div>
           ) : islandState === "sync" ? (
             <div className="flex items-center gap-1.5 text-[11px] text-white font-medium">
-              <span className="w-3.5 h-3.5 rounded-full bg-[#5A8F7B] flex items-center justify-center text-[9px]">
+              <span className="w-3.5 h-3.5 rounded-full bg-[#6B7C6E] flex items-center justify-center text-[9px]">
                 ✓
               </span>
               <span>{islandLabel}</span>
             </div>
           ) : (
-            <div className="flex items-center gap-1.5 text-[11px] text-[#FCEEEB]">
-              <span className="w-2 h-2 rounded-full bg-[#C65D4B]" />
+            <div className="flex items-center gap-1.5 text-[11px] text-[#FBEFE9]">
+              <span className="w-2 h-2 rounded-full bg-[#D46A43]" />
               <span className="truncate max-w-[160px]">{islandLabel}</span>
             </div>
           )}
         </div>
 
-        <span className="tabular text-[11px] text-[#9E978E]">
+        <span className="tabular text-[11px] text-[#9A9084]">
           {serverDate.slice(5)}
         </span>
       </header>
@@ -342,10 +341,10 @@ export function MobileCopilot({
             <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
               {chronologicalEvents.length === 0 ? (
                 <div className="py-16 text-center space-y-2">
-                  <p className="font-serif-journal text-[16px] text-[#1F1D1A]">
+                  <p className="font-serif-journal text-[16px] text-[#1F1C18]">
                     随时倾倒一句，电脑 1 秒同步
                   </p>
-                  <p className="text-[12.5px] text-[#9E978E]">
+                  <p className="text-[12.5px] text-[#9A9084]">
                     例如：明天上午10点跟王主任碰方案 / 郭老师说接待不用跟进了
                   </p>
                 </div>
@@ -353,15 +352,15 @@ export function MobileCopilot({
                 chronologicalEvents.map((ev) => (
                   <div key={ev.id} className="space-y-2">
                     <div className="flex flex-col items-end">
-                      <div className="max-w-[85%] px-3.5 py-2 rounded-[18px] rounded-br-[4px] bg-[#1F1D1A] text-white text-[13px] leading-relaxed">
+                      <div className="max-w-[85%] px-3.5 py-2 rounded-[18px] rounded-br-[4px] bg-[#1F1C18] text-white text-[13px] leading-relaxed">
                         {ev.raw_input}
                       </div>
-                      <span className="tabular text-[10px] text-[#9E978E] mt-1">
+                      <span className="tabular text-[10px] text-[#9A9084] mt-1">
                         {formatTimeHM(ev.created_at, timezone)}
                       </span>
                     </div>
                     <div className="flex flex-col items-start">
-                      <div className="max-w-[90%] px-3.5 py-2 rounded-[18px] rounded-bl-[4px] bg-white border border-[rgba(31,29,26,0.06)] text-[#4E4A45] text-[12.5px] shadow-2xs flex items-center gap-2">
+                      <div className="max-w-[90%] px-3.5 py-2 rounded-[18px] rounded-bl-[4px] bg-white border border-[rgba(31,28,24,0.06)] text-[#4E4A45] text-[12.5px] shadow-2xs flex items-center gap-2">
                         <span>
                           {ev.is_reverted
                             ? `已撤销：${ev.ai_summary || "上次变更"}`
@@ -374,14 +373,14 @@ export function MobileCopilot({
                               setLastUndoId(null);
                               void onUndoEvent(ev.id);
                             }}
-                            className="shrink-0 text-[11px] px-2 py-0.5 rounded-full bg-[#FAF8F4] text-[#D9824C] font-medium"
+                            className="shrink-0 text-[11px] px-2 py-0.5 rounded-full bg-[#FAF6F0] text-[#E5A24B] font-medium"
                           >
                             撤销
                           </button>
                         )}
                       </div>
-                      <span className="tabular text-[10px] text-[#9E978E] mt-1">
-                        Relay · {formatTimeHM(ev.created_at, timezone)}
+                      <span className="tabular text-[10px] text-[#9A9084] mt-1">
+                        Dawn · {formatTimeHM(ev.created_at, timezone)}
                       </span>
                     </div>
                   </div>
@@ -392,7 +391,7 @@ export function MobileCopilot({
 
             {/* Clarification Popover */}
             {clarification && (
-              <div className="mx-3 mb-2 p-3.5 rounded-[18px] bg-[#141417] text-white space-y-2.5 shadow-xl">
+              <div className="mx-3 mb-2 p-3.5 rounded-[18px] bg-[#1A1714] text-white space-y-2.5 shadow-xl">
                 <div className="flex items-center justify-between gap-2 text-[12.5px]">
                   <span>{clarification.question}</span>
                   <button
@@ -421,7 +420,7 @@ export function MobileCopilot({
             )}
 
             {/* Mobile Input Bar */}
-            <div className="p-3 bg-white/95 border-t border-[rgba(31,29,26,0.06)] space-y-2 shrink-0">
+            <div className="p-3 bg-white/95 border-t border-[rgba(31,28,24,0.06)] space-y-2 shrink-0">
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -433,7 +432,7 @@ export function MobileCopilot({
                   type="button"
                   onClick={startMobileVoice}
                   aria-label="语音速记"
-                  className="w-[38px] h-[38px] rounded-full bg-[#141417] text-white flex items-center justify-center shrink-0"
+                  className="w-[38px] h-[38px] rounded-full bg-[#1A1714] text-white flex items-center justify-center shrink-0"
                 >
                   <svg
                     width="15"
@@ -454,12 +453,12 @@ export function MobileCopilot({
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   placeholder="发一句进展或新待办..."
-                  className="flex-1 h-[38px] px-3.5 rounded-full bg-[#FAF8F4] border border-[rgba(31,29,26,0.07)] text-[13px] text-[#1F1D1A] focus:outline-none"
+                  className="flex-1 h-[38px] px-3.5 rounded-full bg-[#FAF6F0] border border-[rgba(31,28,24,0.07)] text-[13px] text-[#1F1C18] focus:outline-none"
                 />
                 <button
                   type="submit"
                   disabled={sending || !input.trim()}
-                  className="h-[38px] px-4 rounded-full bg-[#1F1D1A] text-white text-[12.5px] font-medium disabled:opacity-40 shrink-0"
+                  className="h-[38px] px-4 rounded-full bg-[#1F1C18] text-white text-[12.5px] font-medium disabled:opacity-40 shrink-0"
                 >
                   发送
                 </button>
@@ -469,8 +468,8 @@ export function MobileCopilot({
         ) : (
           <>
             {/* Board 3-segment switcher */}
-            <div className="p-3 bg-white/90 border-b border-[rgba(31,29,26,0.05)] shrink-0">
-              <div className="grid grid-cols-3 p-0.5 rounded-full bg-[#FAF8F4] text-[12px]">
+            <div className="p-3 bg-white/90 border-b border-[rgba(31,28,24,0.05)] shrink-0">
+              <div className="grid grid-cols-3 p-0.5 rounded-full bg-[#FAF6F0] text-[12px]">
                 {(
                   [
                     { id: "today", label: "今日" },
@@ -484,8 +483,8 @@ export function MobileCopilot({
                     onClick={() => setBoardFilter(s.id)}
                     className={`py-1.5 rounded-full transition-all ${
                       boardFilter === s.id
-                        ? "bg-white text-[#1F1D1A] font-semibold shadow-2xs"
-                        : "text-[#68625B]"
+                        ? "bg-white text-[#1F1C18] font-semibold shadow-2xs"
+                        : "text-[#635B52]"
                     }`}
                   >
                     {s.label}
@@ -496,7 +495,7 @@ export function MobileCopilot({
 
             <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5">
               {visibleBoardItems.length === 0 ? (
-                <div className="py-12 text-center text-[13px] text-[#9E978E]">
+                <div className="py-12 text-center text-[13px] text-[#9A9084]">
                   暂无事项
                 </div>
               ) : (
@@ -518,7 +517,7 @@ export function MobileCopilot({
                   return (
                     <div
                       key={t.id}
-                      className="p-3.5 rounded-[16px] bg-white border border-[rgba(31,29,26,0.05)] flex items-center justify-between gap-2.5 shadow-2xs"
+                      className="p-3.5 rounded-[16px] bg-white border border-[rgba(31,28,24,0.05)] flex items-center justify-between gap-2.5 shadow-2xs"
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         {t.status !== "waiting" && (
@@ -544,13 +543,13 @@ export function MobileCopilot({
                           <div
                             className={`text-[13.5px] font-medium truncate ${
                               isDone
-                                ? "line-through text-[#9E978E]"
-                                : "text-[#1F1D1A]"
+                                ? "line-through text-[#9A9084]"
+                                : "text-[#1F1C18]"
                             }`}
                           >
                             {t.title}
                           </div>
-                          <div className="text-[11.5px] text-[#9E978E] mt-0.5 tabular">
+                          <div className="text-[11.5px] text-[#9A9084] mt-0.5 tabular">
                             {t.status === "waiting"
                               ? `${personName} · 已等 ${waitDays} 天`
                               : matterName}
@@ -565,7 +564,7 @@ export function MobileCopilot({
                             onClick={() =>
                               void openMobilePing(t, personName, "polite")
                             }
-                            className="px-2.5 py-1 rounded-full text-[11px] bg-[#FDF2EA] text-[#D9824C] font-medium"
+                            className="px-2.5 py-1 rounded-full text-[11px] bg-[#FDF4E6] text-[#E5A24B] font-medium"
                           >
                             话术
                           </button>
@@ -575,7 +574,7 @@ export function MobileCopilot({
                               onReceiveProgress(t);
                               flashIsland("sync", "已转入今日焦点", 1800);
                             }}
-                            className="px-2.5 py-1 rounded-full text-[11px] bg-[#EEF6F2] text-[#5A8F7B] font-medium"
+                            className="px-2.5 py-1 rounded-full text-[11px] bg-[#EEF3EF] text-[#6B7C6E] font-medium"
                           >
                             推进
                           </button>
@@ -602,9 +601,9 @@ export function MobileCopilot({
           onClick={(e) => {
             if (e.target === e.currentTarget) setMobilePing(null);
           }}
-          className="fixed inset-0 z-50 bg-[#1F1D1A]/35 flex items-end p-3"
+          className="fixed inset-0 z-50 bg-[#1F1C18]/35 flex items-end p-3"
         >
-          <div className="w-full rounded-[24px] bg-[#141417] text-white p-4 space-y-3 shadow-2xl">
+          <div className="w-full rounded-[24px] bg-[#1A1714] text-white p-4 space-y-3 shadow-2xl">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[13px] font-medium">
                 微信催办话术 · {mobilePing.personName}
@@ -621,7 +620,7 @@ export function MobileCopilot({
                   }
                   className={`px-2 py-0.5 rounded-full text-[11px] ${
                     mobilePing.tone === "polite"
-                      ? "bg-white text-[#141417] font-medium"
+                      ? "bg-white text-[#1A1714] font-medium"
                       : "bg-white/10 text-white/70"
                   }`}
                 >
@@ -638,7 +637,7 @@ export function MobileCopilot({
                   }
                   className={`px-2 py-0.5 rounded-full text-[11px] ${
                     mobilePing.tone === "direct"
-                      ? "bg-white text-[#141417] font-medium"
+                      ? "bg-white text-[#1A1714] font-medium"
                       : "bg-white/10 text-white/70"
                   }`}
                 >
@@ -665,7 +664,7 @@ export function MobileCopilot({
                   onNotify("微信催办话术已复制");
                   setMobilePing(null);
                 }}
-                className="px-4 py-1.5 rounded-full text-[12px] font-medium bg-white text-[#141417]"
+                className="px-4 py-1.5 rounded-full text-[12px] font-medium bg-white text-[#1A1714]"
               >
                 一键复制
               </button>
@@ -675,12 +674,12 @@ export function MobileCopilot({
       )}
 
       {/* Bottom Dual Tab */}
-      <nav className="relative z-20 h-[60px] bg-white/95 border-t border-[rgba(31,29,26,0.06)] grid grid-cols-2 items-center shrink-0">
+      <nav className="relative z-20 h-[60px] bg-white/95 border-t border-[rgba(31,28,24,0.06)] grid grid-cols-2 items-center shrink-0">
         <button
           type="button"
           onClick={() => setTab("stream")}
           className="flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors"
-          style={{ color: tab === "stream" ? "#1F1D1A" : "#9E978E" }}
+          style={{ color: tab === "stream" ? "#1F1C18" : "#9A9084" }}
         >
           <svg
             width="17"
@@ -700,7 +699,7 @@ export function MobileCopilot({
           type="button"
           onClick={() => setTab("board")}
           className="flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors"
-          style={{ color: tab === "board" ? "#1F1D1A" : "#9E978E" }}
+          style={{ color: tab === "board" ? "#1F1C18" : "#9A9084" }}
         >
           <svg
             width="17"

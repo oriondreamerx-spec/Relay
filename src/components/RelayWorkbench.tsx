@@ -9,7 +9,13 @@ import type {
   WorkspaceSnapshot,
 } from "@/types/relay";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
-import { formatTimeHM, isSameDayInTimezone } from "@/lib/date";
+import {
+  BEIJING_TIMEZONE,
+  formatTimeHM,
+  getBeijingDateStr,
+  isSameDayInTimezone,
+} from "@/lib/date";
+import { DawnLogo } from "@/components/brand/DawnLogo";
 import {
   getCountdownText,
   getDefaultLightMood,
@@ -38,8 +44,8 @@ const EMPTY_SNAPSHOT: WorkspaceSnapshot = {
   people: [],
   contextLogs: [],
   streamEvents: [],
-  serverDate: new Date().toISOString().slice(0, 10),
-  timezone: "Asia/Shanghai",
+  serverDate: getBeijingDateStr(),
+  timezone: BEIJING_TIMEZONE,
 };
 
 const LIGHT_MOODS: Array<{ id: LightMood; label: string }> = [
@@ -150,7 +156,9 @@ export function RelayWorkbench() {
   useEffect(() => {
     let initialMood: LightMood = getDefaultLightMood();
     try {
-      const saved = localStorage.getItem("relay-light-mood");
+      const saved =
+        localStorage.getItem("dawn-light-mood") ||
+        localStorage.getItem("relay-light-mood");
       if (saved === "morning" || saved === "afternoon" || saved === "evening") {
         initialMood = saved;
       }
@@ -249,7 +257,7 @@ export function RelayWorkbench() {
     setLightMood(mood);
     document.documentElement.setAttribute("data-light", mood);
     try {
-      localStorage.setItem("relay-light-mood", mood);
+      localStorage.setItem("dawn-light-mood", mood);
     } catch {
       // ignore
     }
@@ -465,7 +473,7 @@ export function RelayWorkbench() {
     <>
       {/* Offline Banner */}
       {isOffline && (
-        <div className="fixed top-0 inset-x-0 z-[80] h-[28px] px-4 flex items-center justify-center gap-2 text-[11.5px] bg-[#FCEEEB] border-b border-[#C65D4B]/30 text-[#C65D4B]">
+        <div className="fixed top-0 inset-x-0 z-[80] h-[28px] px-4 flex items-center justify-center gap-2 text-[11.5px] bg-[#FBEFE9] border-b border-[#D46A43]/30 text-[#D46A43]">
           <WifiOff size={12} strokeWidth={1.6} />
           <span>当前网络已断开，恢复连接后将自动同步</span>
         </div>
@@ -497,40 +505,19 @@ export function RelayWorkbench() {
         <div className="paper-grain" />
 
         {/* Sticky Top Header */}
-        <header className="sticky top-0 z-30 border-b border-[rgba(31,29,26,0.05)] bg-[#FAF8F4]/78 backdrop-blur-xl">
+        <header className="sticky top-0 z-30 border-b border-[rgba(31,28,24,0.06)] bg-[#FAF6F0]/80 backdrop-blur-xl">
           <div className="max-w-[1160px] mx-auto px-5 sm:px-8 h-[64px] flex items-center justify-between gap-3">
             {/* Brand + Pill Navigation */}
             <div className="flex items-center gap-5 min-w-0">
               <button
                 type="button"
                 onClick={() => setActiveView("overview")}
-                className="flex items-center gap-2.5 shrink-0 group cursor-pointer"
+                className="flex items-center shrink-0 group cursor-pointer transition-transform hover:scale-[1.01]"
               >
-                <div className="w-8 h-8 rounded-[10px] bg-[#1F1D1A] text-[#FAF8F4] flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform">
-                  <svg
-                    width="15"
-                    height="15"
-                    viewBox="0 0 16 16"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                    strokeLinecap="round"
-                  >
-                    <circle cx="8" cy="8" r="4.2" />
-                    <path d="M8 1.8v1.8M8 12.4v1.8M1.8 8h1.8M12.4 8h1.8" />
-                  </svg>
-                </div>
-                <div className="flex items-baseline gap-1.5">
-                  <span className="font-serif-journal font-semibold text-[16px] tracking-tight text-[#1F1D1A]">
-                    Relay
-                  </span>
-                  <span className="text-[11.5px] text-[#9E978E] hidden xl:inline">
-                    晨光手账 Pro
-                  </span>
-                </div>
+                <DawnLogo variant="lockup" size={26} subtitle="晨光" />
               </button>
 
-              <nav className="flex items-center p-1 rounded-full bg-white/80 border border-[rgba(31,29,26,0.06)] shadow-2xs">
+              <nav className="flex items-center p-1 rounded-full bg-white/80 border border-[rgba(31,28,24,0.06)] shadow-2xs">
                 {navItems.map((it) => {
                   const active = activeView === it.id;
                   return (
@@ -540,8 +527,8 @@ export function RelayWorkbench() {
                       onClick={() => setActiveView(it.id)}
                       className={`px-3.5 py-1.5 rounded-full text-[12.5px] transition-all flex items-center gap-1.5 shrink-0 cursor-pointer ${
                         active
-                          ? "bg-[#1F1D1A] text-[#FAF8F4] font-medium"
-                          : "text-[#68625B] hover:text-[#1F1D1A] hover:bg-[#FAF8F4]"
+                          ? "bg-[#1F1C18] text-[#FAF6F0] font-medium"
+                          : "text-[#635B52] hover:text-[#1F1C18] hover:bg-[#FAF6F0]"
                       }`}
                     >
                       <span>{it.label}</span>
@@ -550,7 +537,7 @@ export function RelayWorkbench() {
                           className={`tabular text-[11px] px-1.5 rounded-full ${
                             active
                               ? "bg-white/20 text-white"
-                              : "bg-[#FDF2EA] text-[#D9824C] font-semibold"
+                              : "bg-[#FDF4E6] text-[#E5A24B] font-semibold"
                           }`}
                         >
                           {it.badge}
@@ -565,7 +552,7 @@ export function RelayWorkbench() {
             {/* Right Controls */}
             <div className="flex items-center gap-2 shrink-0">
               {/* 3-Mood Natural Sunlight Switcher */}
-              <div className="hidden lg:flex items-center p-0.5 rounded-full bg-white/80 border border-[rgba(31,29,26,0.06)] text-[12px]">
+              <div className="hidden lg:flex items-center p-0.5 rounded-full bg-white/80 border border-[rgba(31,28,24,0.06)] text-[12px]">
                 {LIGHT_MOODS.map((m) => {
                   const active = lightMood === m.id;
                   return (
@@ -575,8 +562,8 @@ export function RelayWorkbench() {
                       onClick={() => handleSelectMood(m.id)}
                       className={`px-2.5 py-1 rounded-full transition-all cursor-pointer ${
                         active
-                          ? "bg-[#FAF8F4] text-[#1F1D1A] font-semibold shadow-2xs"
-                          : "text-[#9E978E] hover:text-[#1F1D1A]"
+                          ? "bg-[#FAF6F0] text-[#1F1C18] font-semibold shadow-2xs"
+                          : "text-[#9A9084] hover:text-[#1F1C18]"
                       }`}
                     >
                       {m.label}
@@ -593,8 +580,8 @@ export function RelayWorkbench() {
                     onClick={() => setOverviewMode("all")}
                     className={`px-2.5 sm:px-3 py-1 rounded-full transition-all cursor-pointer ${
                       overviewMode === "all"
-                        ? "bg-white text-[#1F1D1A] font-semibold shadow-2xs"
-                        : "text-[#68625B]"
+                        ? "bg-white text-[#1F1C18] font-semibold shadow-2xs"
+                        : "text-[#635B52]"
                     }`}
                   >
                     全局总览
@@ -604,8 +591,8 @@ export function RelayWorkbench() {
                     onClick={() => setOverviewMode("today")}
                     className={`px-2.5 sm:px-3 py-1 rounded-full transition-all cursor-pointer ${
                       overviewMode === "today"
-                        ? "bg-white text-[#1F1D1A] font-semibold shadow-2xs"
-                        : "text-[#68625B]"
+                        ? "bg-white text-[#1F1C18] font-semibold shadow-2xs"
+                        : "text-[#635B52]"
                     }`}
                   >
                     仅看今日{" "}
@@ -620,7 +607,7 @@ export function RelayWorkbench() {
               <button
                 type="button"
                 onClick={() => setReviewOpen(true)}
-                className="h-[34px] px-3 rounded-full bg-white/85 hover:bg-white border border-[rgba(31,29,26,0.07)] text-[12px] font-medium text-[#4E4A45] hover:text-[#1F1D1A] flex items-center gap-1.5 transition-all cursor-pointer"
+                className="h-[34px] px-3 rounded-full bg-white/85 hover:bg-white border border-[rgba(31,28,24,0.07)] text-[12px] font-medium text-[#4E4A45] hover:text-[#1F1C18] flex items-center gap-1.5 transition-all cursor-pointer"
               >
                 <svg
                   width="13"
@@ -644,7 +631,7 @@ export function RelayWorkbench() {
                 type="button"
                 onClick={() => setHistoryOpen(true)}
                 title="调度日志与撤销历史"
-                className="w-[34px] h-[34px] rounded-full bg-white/80 hover:bg-white border border-[rgba(31,29,26,0.07)] text-[#68625B] hover:text-[#1F1D1A] flex items-center justify-center transition-colors cursor-pointer"
+                className="w-[34px] h-[34px] rounded-full bg-white/80 hover:bg-white border border-[rgba(31,28,24,0.07)] text-[#635B52] hover:text-[#1F1C18] flex items-center justify-center transition-colors cursor-pointer"
               >
                 <History size={14} strokeWidth={1.6} />
               </button>
@@ -652,7 +639,7 @@ export function RelayWorkbench() {
                 type="button"
                 onClick={() => void handleLogout()}
                 title="锁定退出"
-                className="w-[34px] h-[34px] rounded-full bg-white/80 hover:bg-white border border-[rgba(31,29,26,0.07)] text-[#68625B] hover:text-[#1F1D1A] flex items-center justify-center transition-colors cursor-pointer"
+                className="w-[34px] h-[34px] rounded-full bg-white/80 hover:bg-white border border-[rgba(31,28,24,0.07)] text-[#635B52] hover:text-[#1F1C18] flex items-center justify-center transition-colors cursor-pointer"
               >
                 <LogOut size={14} strokeWidth={1.6} />
               </button>
@@ -663,17 +650,17 @@ export function RelayWorkbench() {
         {/* Main Workspace Container */}
         <main className="relative z-10 max-w-[1160px] mx-auto px-5 sm:px-8 pt-8 sm:pt-10">
           {loading ? (
-            <div className="py-28 flex flex-col items-center justify-center gap-3 text-[13.5px] text-[#9E978E]">
+            <div className="py-28 flex flex-col items-center justify-center gap-3 text-[13.5px] text-[#9A9084]">
               <span className="gemini-orb !w-5 !h-5" />
               <span>正在展开晨光手账…</span>
             </div>
           ) : loadError ? (
             <div className="pebble-card p-10 max-w-md mx-auto mt-16 text-center space-y-4">
-              <p className="text-[13.5px] text-[#C65D4B]">{loadError}</p>
+              <p className="text-[13.5px] text-[#D46A43]">{loadError}</p>
               <button
                 type="button"
                 onClick={() => void fetchWorkspace()}
-                className="px-4 py-2 rounded-full bg-[#1F1D1A] text-white text-[12.5px] inline-flex items-center gap-1.5 cursor-pointer"
+                className="px-4 py-2 rounded-full bg-[#1F1C18] text-white text-[12.5px] inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <RefreshCw size={13} strokeWidth={1.6} />
                 <span>重试连接</span>
@@ -786,7 +773,7 @@ export function RelayWorkbench() {
 
       {/* Floating Mini Pill Toast */}
       {miniToast && (
-        <div className="fixed top-20 right-6 z-[70] px-4 py-2 rounded-full bg-[#1F1D1A] text-[#FAF8F4] text-[12px] shadow-xl">
+        <div className="fixed top-20 right-6 z-[70] px-4 py-2 rounded-full bg-[#1F1C18] text-[#FAF6F0] text-[12px] shadow-xl">
           {miniToast}
         </div>
       )}

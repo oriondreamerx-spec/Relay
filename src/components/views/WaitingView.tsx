@@ -50,14 +50,14 @@ export function WaitingView({
     <div>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-7">
         <div>
-          <h1 className="font-serif-journal text-[26px] font-semibold text-[#1F1D1A]">
+          <h1 className="font-serif-journal text-[26px] font-semibold text-[#1F1C18]">
             等待雷达
           </h1>
-          <p className="text-[14px] text-[#68625B] mt-1">
+          <p className="text-[14px] text-[#635B52] mt-1">
             所有卡在外部协作或内部审批的事项，按等待时长降序排列。
           </p>
         </div>
-        <div className="flex items-center p-1 rounded-full bg-white border border-[rgba(31,29,26,0.06)] text-[12.5px] self-start">
+        <div className="flex items-center p-1 rounded-full bg-white border border-[rgba(31,28,24,0.06)] text-[12.5px] self-start">
           {tabs.map((f) => (
             <button
               key={f.id}
@@ -65,8 +65,8 @@ export function WaitingView({
               onClick={() => setFilter(f.id)}
               className={`px-3.5 py-1 rounded-full transition-all cursor-pointer ${
                 filter === f.id
-                  ? "bg-[#1F1D1A] text-white font-medium"
-                  : "text-[#68625B] hover:text-[#1F1D1A]"
+                  ? "bg-[#1F1C18] text-white font-medium"
+                  : "text-[#635B52] hover:text-[#1F1C18]"
               }`}
             >
               {f.label}
@@ -75,9 +75,9 @@ export function WaitingView({
         </div>
       </div>
 
-      <div className="pebble-card p-3 sm:p-4 divide-y divide-[rgba(31,29,26,0.05)]">
+      <div className="pebble-card p-3 sm:p-4 divide-y divide-[rgba(31,28,24,0.05)]">
         {list.length === 0 ? (
-          <div className="py-12 text-center text-[13.5px] text-[#9E978E]">
+          <div className="py-12 text-center text-[13.5px] text-[#9A9084]">
             当前筛选无等待项
           </div>
         ) : (
@@ -93,15 +93,15 @@ export function WaitingView({
             );
             const dayColor =
               waitingDays >= 4
-                ? "#C65D4B"
+                ? "#D46A43"
                 : waitingDays >= 2
-                ? "#D9824C"
-                : "#9E978E";
+                ? "#E5A24B"
+                : "#9A9084";
 
             return (
               <div
                 key={t.id}
-                className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-[#FAF8F4]/80 rounded-[16px] transition-colors"
+                className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-[#FAF6F0]/80 rounded-[16px] transition-colors"
               >
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div
@@ -111,10 +111,10 @@ export function WaitingView({
                     {getInitial(personName)}
                   </div>
                   <div className="min-w-0">
-                    <div className="text-[15px] font-medium text-[#1F1D1A]">
+                    <div className="text-[15px] font-medium text-[#1F1C18]">
                       {t.title}
                     </div>
-                    <div className="text-[12.5px] text-[#9E978E] mt-0.5 tabular">
+                    <div className="text-[12.5px] text-[#9A9084] mt-0.5 tabular">
                       {personName} · {matterName} ·{" "}
                       <span
                         className="font-semibold"
@@ -130,14 +130,14 @@ export function WaitingView({
                   <button
                     type="button"
                     onClick={() => onOpenPing(t, personName)}
-                    className="px-3.5 py-1.5 rounded-full text-[12.5px] bg-white border border-[rgba(31,29,26,0.09)] text-[#1F1D1A] hover:border-[#D9824C] hover:text-[#D9824C] transition-colors cursor-pointer"
+                    className="px-3.5 py-1.5 rounded-full text-[12.5px] bg-white border border-[rgba(31,28,24,0.09)] text-[#1F1C18] hover:border-[#E5A24B] hover:text-[#E5A24B] transition-colors cursor-pointer"
                   >
                     催办话术
                   </button>
                   <button
                     type="button"
                     onClick={() => onReceiveProgress(t)}
-                    className="px-3.5 py-1.5 rounded-full text-[12.5px] bg-[#EEF6F2] text-[#5A8F7B] font-medium hover:opacity-85 transition-opacity cursor-pointer"
+                    className="px-3.5 py-1.5 rounded-full text-[12.5px] bg-[#EEF3EF] text-[#6B7C6E] font-medium hover:opacity-85 transition-opacity cursor-pointer"
                   >
                     收到推进
                   </button>
