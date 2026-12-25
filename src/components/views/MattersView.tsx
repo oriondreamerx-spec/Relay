@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { Matter, Task } from "@/types/relay";
-import { pickMorandi } from "@/lib/morandi";
+import { getDewdropColor } from "@/lib/morandi";
 
 interface MattersViewProps {
   matters: Matter[];
@@ -106,8 +106,8 @@ export function MattersView({
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-            {activeMatters.map((m) => {
-              const mc = pickMorandi(m.id);
+            {activeMatters.map((m, idx) => {
+              const dew = getDewdropColor(idx);
               const mTasks = tasks.filter(
                 (t) => t.matter_id === m.id && t.status !== "archived"
               );
@@ -129,7 +129,10 @@ export function MattersView({
                       <div className="flex items-center gap-2.5 min-w-0">
                         <span
                           className="w-2.5 h-2.5 rounded-full shrink-0"
-                          style={{ background: mc.color }}
+                          style={{
+                            background: dew.dot,
+                            boxShadow: `0 0 0 3px ${dew.halo}`,
+                          }}
                         />
                         <h3 className="text-[15.5px] font-semibold text-[#1F1C18] truncate">
                           {m.title}
@@ -143,7 +146,7 @@ export function MattersView({
                     <div className="w-full h-[4px] rounded-full bg-[#F3EFE8] overflow-hidden mb-5">
                       <div
                         className="h-full rounded-full transition-all duration-500"
-                        style={{ width: `${pct}%`, background: mc.color }}
+                        style={{ width: `${pct}%`, background: dew.dot }}
                       />
                     </div>
 
@@ -164,8 +167,8 @@ export function MattersView({
                                 style={{
                                   background:
                                     t.status === "waiting"
-                                      ? "#E5A24B"
-                                      : "#D5CFC6",
+                                      ? "#F5A623"
+                                      : dew.sub,
                                 }}
                               />
                               <span className="truncate">{t.title}</span>

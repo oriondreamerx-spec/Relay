@@ -270,20 +270,42 @@ body {
   flex-shrink: 0;
 }
 
-/* Dawn 呼吸微光球 */
+/* 多彩流光呼吸 AI 光球 */
 .gemini-orb {
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
   border-radius: 9999px;
-  background: conic-gradient(from 0deg, #D46A43, #E5A24B, #6B7C6E, #FAF6F0, #D46A43);
-  box-shadow: 0 0 10px rgba(229, 162, 75, 0.55);
-  animation: orbSpin 4.5s linear infinite;
+  background:
+    radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0) 46%),
+    conic-gradient(from 0deg, #F7B955, #F27A66, #9B7CF8, #5EC8F2, #F7B955);
+  box-shadow:
+    inset 0 0 3px rgba(255, 255, 255, 0.45),
+    0 0 10px rgba(155, 124, 248, 0.48),
+    0 0 16px rgba(247, 185, 85, 0.30);
+  animation: orbSpin 5.2s linear infinite, orbBreathe 3s ease-in-out infinite alternate;
   flex-shrink: 0;
 }
 
 @keyframes orbSpin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+@keyframes orbBreathe {
+  0% {
+    filter: brightness(0.96) saturate(1.02);
+    box-shadow:
+      inset 0 0 3px rgba(255, 255, 255, 0.42),
+      0 0 8px rgba(155, 124, 248, 0.40),
+      0 0 14px rgba(247, 185, 85, 0.24);
+  }
+  100% {
+    filter: brightness(1.12) saturate(1.14);
+    box-shadow:
+      inset 0 0 4px rgba(255, 255, 255, 0.60),
+      0 0 13px rgba(94, 200, 242, 0.56),
+      0 0 20px rgba(242, 122, 102, 0.36);
   }
 }
 
@@ -299,7 +321,7 @@ body {
   content: "";
   position: absolute;
   inset: -140%;
-  background: conic-gradient(from 0deg, #D46A43, #E5A24B, #F4D5A0, #6B7C6E, #D46A43);
+  background: conic-gradient(from 0deg, #F7B955, #F27A66, #9B7CF8, #5EC8F2, #F7B955);
   animation: orbSpin 2.2s linear infinite;
 }
 

@@ -108,6 +108,27 @@ export function burstSparkles(clientX: number, clientY: number) {
   }
 }
 
+export interface DewdropColor {
+  dot: string;
+  halo: string;
+  sub: string;
+}
+
+/** 全局事项画廊 6 色清透微光露珠色池（按顺序轮换，避免相邻撞色） */
+export const DEWDROP_PALETTE: DewdropColor[] = [
+  { dot: "#FF7A59", halo: "rgba(255, 122, 89, 0.20)", sub: "#F7B4A2" }, // 1. 珊瑚橘
+  { dot: "#3B9EFF", halo: "rgba(59, 158, 255, 0.20)", sub: "#9FD0FA" }, // 2. 晴空蓝
+  { dot: "#2BB67D", halo: "rgba(43, 182, 125, 0.20)", sub: "#94DBBE" }, // 3. 薄荷翠
+  { dot: "#8B7CF6", halo: "rgba(139, 124, 246, 0.20)", sub: "#C5BDFA" }, // 4. 鸢尾紫
+  { dot: "#F5A623", halo: "rgba(245, 166, 35, 0.22)", sub: "#F9D28C" }, // 5. 晨琥珀
+  { dot: "#F06A98", halo: "rgba(240, 106, 152, 0.20)", sub: "#F7B2CA" }, // 6. 蔷薇粉
+];
+
+export function getDewdropColor(index: number): DewdropColor {
+  const safe = ((index % DEWDROP_PALETTE.length) + DEWDROP_PALETTE.length) % DEWDROP_PALETTE.length;
+  return DEWDROP_PALETTE[safe];
+}
+
 export function getInitial(name?: string | null): string {
   const clean = (name || "").trim();
   return clean ? clean[0] : "协";

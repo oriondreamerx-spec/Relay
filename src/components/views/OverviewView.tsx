@@ -6,6 +6,7 @@ import { calcDaysSince, formatTimeHM, isSameDayInTimezone } from "@/lib/date";
 import {
   burstSparkles,
   getCountdownText,
+  getDewdropColor,
   getGreetingText,
   getInitial,
   pickMorandi,
@@ -297,8 +298,11 @@ export function OverviewView({
           <div className="flex items-center justify-between gap-2 mb-5">
             <div className="flex items-center gap-2.5">
               <span
-                className="w-2 h-2 rounded-full"
-                style={{ background: "var(--mood-accent)" }}
+                className="w-2.5 h-2.5 rounded-full shrink-0"
+                style={{
+                  background: "#FF7A59",
+                  boxShadow: "0 0 0 3px rgba(255, 122, 89, 0.20)",
+                }}
               />
               <h2 className="font-serif-journal text-[16.5px] font-semibold text-[#1F1C18]">
                 今日焦点与日程
@@ -431,7 +435,13 @@ export function OverviewView({
         >
           <div className="flex items-center justify-between mb-5">
             <div className="flex items-center gap-2.5">
-              <span className="w-2 h-2 rounded-full bg-[#8B7AA8]" />
+              <span
+                className="w-2.5 h-2.5 rounded-full shrink-0"
+                style={{
+                  background: "#8B7CF6",
+                  boxShadow: "0 0 0 3px rgba(139, 124, 246, 0.20)",
+                }}
+              />
               <h2 className="font-serif-journal text-[16.5px] font-semibold text-[#1F1C18]">
                 等待与轻催办
               </h2>
@@ -617,8 +627,8 @@ export function OverviewView({
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-              {visibleMatters.map((m) => {
-                const mc = pickMorandi(m.id);
+              {visibleMatters.map((m, idx) => {
+                const dew = getDewdropColor(idx);
                 const mTasks = tasks.filter(
                   (t) => t.matter_id === m.id && t.status !== "archived"
                 );
@@ -644,7 +654,10 @@ export function OverviewView({
                         <div className="flex items-center gap-2.5 min-w-0">
                           <span
                             className="w-2.5 h-2.5 rounded-full shrink-0"
-                            style={{ background: mc.color }}
+                            style={{
+                              background: dew.dot,
+                              boxShadow: `0 0 0 3px ${dew.halo}`,
+                            }}
                           />
                           <h3 className="text-[15.5px] font-semibold text-[#1F1C18] truncate">
                             {m.title}
@@ -658,7 +671,7 @@ export function OverviewView({
                       <div className="w-full h-[4px] rounded-full bg-[#F3EFE8] overflow-hidden mb-5">
                         <div
                           className="h-full rounded-full transition-all duration-500"
-                          style={{ width: `${pct}%`, background: mc.color }}
+                          style={{ width: `${pct}%`, background: dew.dot }}
                         />
                       </div>
 
@@ -679,8 +692,8 @@ export function OverviewView({
                                   style={{
                                     background:
                                       t.status === "waiting"
-                                        ? "#E5A24B"
-                                        : "#D5CFC6",
+                                        ? "#F5A623"
+                                        : dew.sub,
                                   }}
                                 />
                                 <span className="truncate">{t.title}</span>

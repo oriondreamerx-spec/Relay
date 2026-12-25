@@ -6,8 +6,7 @@ const PUBLIC_PATHS = [
   "/api/auth/pin",
   "/api/auth/logout",
   "/manifest.json",
-  "/icon-192.svg",
-  "/icon-512.svg",
+  "/icons",
 ];
 
 export async function middleware(request: NextRequest) {

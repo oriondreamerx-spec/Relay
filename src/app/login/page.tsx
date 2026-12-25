@@ -44,7 +44,7 @@ export default function LoginPage() {
 
       <div className="relative z-10 w-full max-w-[388px] pebble-card p-8">
         <div className="flex items-center gap-3.5 mb-7">
-          <DawnLogo variant="mark" size={30} framed />
+          <DawnLogo variant="mark" size={44} />
           <div>
             <h1 className="font-serif-journal text-[24px] font-semibold tracking-[-0.02em] text-[#1F1C18] leading-none">
               Dawn
