@@ -30,6 +30,7 @@ import { ReviewModal } from "@/components/modals/ReviewModal";
 import { EventHistoryDrawer } from "@/components/modals/EventHistoryDrawer";
 import {
   DynamicIsland,
+  type DynamicIslandContext,
   type ExternalIslandResult,
   type PingIslandRequest,
 } from "@/components/island/DynamicIsland";
@@ -69,6 +70,8 @@ export function RelayWorkbench() {
   const [openDrawerMatterId, setOpenDrawerMatterId] = useState<string | null>(
     null
   );
+  const [selectedPersonId, setSelectedPersonId] = useState<string | null>(null);
+  const [streamEventCount, setStreamEventCount] = useState<number>(0);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
 
@@ -143,6 +146,11 @@ export function RelayWorkbench() {
         setLoadError(json.error || "加载工作台失败");
       } else {
         setData(json);
+        const remoteCount =
+          typeof json.streamEventCount === "number"
+            ? json.streamEventCount
+            : (json.streamEvents?.length ?? 0);
+        setStreamEventCount((prev) => Math.max(prev, remoteCount));
         setLoadError(null);
       }
     } catch {
@@ -379,6 +387,7 @@ export function RelayWorkbench() {
 
   const handleStreamSuccess = useCallback(
     async (res: StreamApiResponse) => {
+      setStreamEventCount((c) => c + 1);
       await fetchWorkspace();
       const toFlash: string[] = ["card-today-ring"];
       const views = res.affected_views ?? [];
@@ -391,6 +400,15 @@ export function RelayWorkbench() {
       flashCards(toFlash);
     },
     [fetchWorkspace, flashCards]
+  );
+
+  const handleFocusSuggested = useCallback(
+    async (count: number) => {
+      await fetchWorkspace();
+      flashCards(["card-today-focus", "card-today-ring"]);
+      triggerIslandResult(`Neon 已为你选定 ${count} 项今日焦点`);
+    },
+    [fetchWorkspace, flashCards, triggerIslandResult]
   );
 
   const handleUndoEvent = useCallback(
@@ -448,6 +466,17 @@ export function RelayWorkbench() {
   const drawerMatter = openDrawerMatterId
     ? data.matters.find((m) => m.id === openDrawerMatterId) ?? null
     : null;
+
+  const selectedPerson =
+    activeView === "people" && selectedPersonId
+      ? data.people.find((p) => p.id === selectedPersonId) ?? null
+      : null;
+
+  const activeIslandContext: DynamicIslandContext | null = drawerMatter
+    ? { type: "matter", name: drawerMatter.title }
+    : selectedPerson
+      ? { type: "person", name: selectedPerson.name }
+      : null;
 
   const navItems: Array<{
     id: ActiveView;
@@ -665,11 +694,7 @@ export function RelayWorkbench() {
               onReceiveProgress={handleReceiveProgress}
               onOpenMatterDrawer={(id) => setOpenDrawerMatterId(id)}
               onSwitchToWaiting={() => setActiveView("waiting")}
-              onFocusSuggested={async (count) => {
-                await fetchWorkspace();
-                flashCards(["card-today-focus", "card-today-ring"]);
-                triggerIslandResult(`Neon 已为你选定 ${count} 项今日焦点`);
-              }}
+              onFocusSuggested={handleFocusSuggested}
               onCreateMatter={handleCreateMatter}
               onNotify={notify}
             />
@@ -697,6 +722,8 @@ export function RelayWorkbench() {
               matters={data.matters}
               contextLogs={data.contextLogs}
               timezone={data.timezone}
+              selectedPersonId={selectedPersonId}
+              onSelectPerson={setSelectedPersonId}
               onToggleDone={handleToggleDone}
               onOpenPing={handleOpenPing}
               onRefresh={fetchWorkspace}
@@ -707,6 +734,11 @@ export function RelayWorkbench() {
 
         {/* Bottom 7-State Obsidian iPhone Dynamic Island */}
         <DynamicIsland
+          tasks={data.tasks}
+          serverDate={data.serverDate}
+          timezone={data.timezone}
+          streamEventCount={streamEventCount}
+          activeContext={activeIslandContext}
           todayDone={todayDone}
           todayTotal={todayTotal}
           waitingCount={waitingCount}
@@ -715,6 +747,7 @@ export function RelayWorkbench() {
           pingRequest={pingRequest}
           externalResult={externalResult}
           onStreamSuccess={handleStreamSuccess}
+          onFocusSuggested={handleFocusSuggested}
           onUndoEvent={handleUndoEvent}
           onNotify={notify}
         />

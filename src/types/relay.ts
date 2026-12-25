@@ -127,6 +127,7 @@ export interface WorkspaceSnapshot {
   people: Person[];
   contextLogs: ContextLog[];
   streamEvents: StreamEvent[];
+  streamEventCount?: number;
   serverDate: string;
   timezone: string;
 }

@@ -1,8 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import {
+  ArrowRight,
+  ClipboardPaste,
+  Clock,
+  Loader2,
+  PenLine,
+  Plus,
+  Sparkles,
+} from "lucide-react";
 import type { ClarificationOption, StreamApiResponse, Task } from "@/types/relay";
+import { isSameDayInTimezone } from "@/lib/date";
 
 export type IslandMode =
   | "compact"
@@ -26,7 +36,17 @@ export interface ExternalIslandResult {
   requestId: number;
 }
 
+export interface DynamicIslandContext {
+  type: "matter" | "person";
+  name: string;
+}
+
 interface DynamicIslandProps {
+  tasks: Task[];
+  serverDate: string;
+  timezone: string;
+  streamEventCount: number;
+  activeContext: DynamicIslandContext | null;
   todayDone: number;
   todayTotal: number;
   waitingCount: number;
@@ -35,6 +55,7 @@ interface DynamicIslandProps {
   pingRequest: PingIslandRequest | null;
   externalResult: ExternalIslandResult | null;
   onStreamSuccess: (res: StreamApiResponse) => Promise<void>;
+  onFocusSuggested: (count: number) => Promise<void>;
   onUndoEvent: (eventId: string) => Promise<void>;
   onNotify: (msg: string) => void;
 }
@@ -75,11 +96,31 @@ const ISLAND_SPRING = {
   mass: 0.85,
 };
 
-const QUICK_PROMPTS = [
-  "郭老师说接待不用跟进了，另外PPT加一页教授简历",
-  "开发票等财务下周回复",
-  "明天上午10点跟社区王主任碰赞助方案",
-];
+const COLD_START_EXAMPLES = [
+  "明天10点开会",
+  "开发票等财务回复",
+  "某项任务已完成",
+] as const;
+
+function truncateShortName(
+  raw: string | null | undefined,
+  maxChars = 6
+): string {
+  const clean = (raw ?? "").trim();
+  if (!clean) return "";
+  const chars = Array.from(clean);
+  if (chars.length <= maxChars) return clean;
+  return `${chars.slice(0, maxChars).join("")}…`;
+}
+
+function toSortableTimestamp(value: string | null | undefined): number {
+  if (!value) return Number.MAX_SAFE_INTEGER;
+  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? `${value}T00:00:00+08:00`
+    : value;
+  const ms = Date.parse(normalized);
+  return Number.isNaN(ms) ? Number.MAX_SAFE_INTEGER : ms;
+}
 
 const WAVE_BARS = [
   { h: 14, c: "#60A5FA", d: "0.0s" },
@@ -124,6 +165,11 @@ function getIslandGeometry(mode: IslandMode): {
 }
 
 export function DynamicIsland({
+  tasks,
+  serverDate,
+  timezone,
+  streamEventCount,
+  activeContext,
   todayDone,
   todayTotal,
   waitingCount,
@@ -132,12 +178,16 @@ export function DynamicIsland({
   pingRequest,
   externalResult,
   onStreamSuccess,
+  onFocusSuggested,
   onUndoEvent,
   onNotify,
 }: DynamicIslandProps) {
   const [mode, setMode] = useState<IslandMode>("compact");
   const [tickerIdx, setTickerIdx] = useState(0);
   const [input, setInput] = useState("");
+  const [inlineHint, setInlineHint] = useState<string | null>(null);
+  const inlineHintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [suggestingFocus, setSuggestingFocus] = useState(false);
 
   // Voice state
   const [voiceText, setVoiceText] = useState("");
@@ -192,6 +242,7 @@ export function DynamicIsland({
 
   const collapseToCompact = useCallback(() => {
     stopSpeechRecognition();
+    setInlineHint(null);
     setMode("compact");
   }, [stopSpeechRecognition]);
 
@@ -273,10 +324,165 @@ export function DynamicIsland({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [mode, collapseToCompact, stopSpeechRecognition]);
 
-  // Cleanup speech recognition on unmount
+  // Cleanup speech recognition & inline hint timer on unmount
   useEffect(() => {
-    return () => stopSpeechRecognition();
+    return () => {
+      stopSpeechRecognition();
+      if (inlineHintTimerRef.current) clearTimeout(inlineHintTimerRef.current);
+    };
   }, [stopSpeechRecognition]);
+
+  const showInlineHint = useCallback((msg: string) => {
+    setInlineHint(msg);
+    if (inlineHintTimerRef.current) clearTimeout(inlineHintTimerRef.current);
+    inlineHintTimerRef.current = setTimeout(() => setInlineHint(null), 2800);
+  }, []);
+
+  const fillInputAndFocus = useCallback((nextValue: string) => {
+    setInput(nextValue);
+    requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (!el) return;
+      el.focus();
+      const len = nextValue.length;
+      el.setSelectionRange(len, len);
+    });
+  }, []);
+
+  const handleClipboardPaste = useCallback(async () => {
+    const focusWithHint = () => {
+      showInlineHint("请按 ⌘V / Ctrl+V 直接粘贴");
+      requestAnimationFrame(() => {
+        const el = textareaRef.current;
+        if (!el) return;
+        el.focus();
+        const len = el.value.length;
+        el.setSelectionRange(len, len);
+      });
+    };
+
+    if (typeof navigator === "undefined" || !navigator.clipboard?.readText) {
+      focusWithHint();
+      return;
+    }
+
+    try {
+      const clipText = (await navigator.clipboard.readText()).trim();
+      if (!clipText) {
+        focusWithHint();
+        return;
+      }
+      setInlineHint(null);
+      const nextValue = input.trim()
+        ? `${input.trimEnd()}\n${clipText}`
+        : clipText;
+      fillInputAndFocus(nextValue);
+    } catch {
+      focusWithHint();
+    }
+  }, [fillInputAndFocus, input, showInlineHint]);
+
+  const handleSuggestFocus = useCallback(async () => {
+    if (suggestingFocus) return;
+    if (isOffline) {
+      showInlineHint("网络已断开，无法获取 AI 推荐");
+      return;
+    }
+    setSuggestingFocus(true);
+    try {
+      const res = await fetch("/api/ai/focus-suggest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ apply: true }),
+      });
+      const data = (await res.json()) as {
+        recommendations?: Array<{
+          task_id: string;
+          title: string;
+          reason: string;
+        }>;
+        error?: string;
+        message?: string;
+      };
+      if (!res.ok) {
+        showInlineHint(data.error || "Neon 焦点推荐失败");
+      } else if (!data.recommendations || data.recommendations.length === 0) {
+        showInlineHint(data.message || "当前暂无可推荐的待办任务");
+      } else {
+        await onFocusSuggested(data.recommendations.length);
+      }
+    } catch {
+      showInlineHint("网络异常，无法获取 AI 推荐");
+    } finally {
+      setSuggestingFocus(false);
+    }
+  }, [isOffline, onFocusSuggested, showInlineHint, suggestingFocus]);
+
+  // Dynamic 3-slot computation (zero LLM calls, derived from local state)
+  const isColdStart = streamEventCount < 3;
+
+  const slot2Data = useMemo(() => {
+    const waitingTasks = tasks
+      .filter((t) => t.status === "waiting" && Boolean(t.title?.trim()))
+      .sort(
+        (a, b) =>
+          toSortableTimestamp(
+            a.waiting_since || a.first_seen_date || a.created_at
+          ) -
+          toSortableTimestamp(
+            b.waiting_since || b.first_seen_date || b.created_at
+          )
+      );
+    if (waitingTasks.length > 0) {
+      const target = waitingTasks[0];
+      return {
+        kind: "waiting" as const,
+        label: `更新「${truncateShortName(target.title)}」进展`,
+        fillText: `关于「${target.title}」的新进展：`,
+      };
+    }
+
+    const todoTasks = tasks
+      .filter((t) => t.status === "todo" && Boolean(t.title?.trim()))
+      .sort(
+        (a, b) =>
+          toSortableTimestamp(a.created_at) - toSortableTimestamp(b.created_at)
+      );
+    if (todoTasks.length > 0) {
+      const target = todoTasks[0];
+      return {
+        kind: "todo" as const,
+        label: `推进「${truncateShortName(target.title)}」`,
+        fillText: `关于「${target.title}」：`,
+      };
+    }
+
+    return {
+      kind: "empty" as const,
+      label: "记一条新待办",
+      fillText: "待办：",
+    };
+  }, [tasks]);
+
+  const slot3ScheduleTask = useMemo(() => {
+    const nowMs = Date.now();
+    const todayScheduled = tasks
+      .filter((t) => {
+        if (t.status === "archived" || !t.due_time || !t.title?.trim()) {
+          return false;
+        }
+        return isSameDayInTimezone(t.due_time, serverDate, timezone);
+      })
+      .map((t) => ({
+        task: t,
+        diff: Math.abs(Date.parse(t.due_time!) - nowMs),
+      }))
+      .filter((item) => !Number.isNaN(item.diff))
+      .sort((a, b) => a.diff - b.diff);
+
+    return todayScheduled[0]?.task ?? null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tasks, serverDate, timezone, mode]);
 
   // External result trigger (e.g. checkbox done / receive progress / focus suggest)
   useEffect(() => {
@@ -702,18 +908,138 @@ export function DynamicIsland({
                 </button>
               </div>
 
-              <div className="flex flex-wrap gap-1.5">
-                {QUICK_PROMPTS.map((p) => (
-                  <button
-                    key={p}
-                    type="button"
-                    onClick={() => setInput(p)}
-                    className="text-[11.5px] text-white/75 hover:text-white bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.07] px-2.5 py-1 rounded-full transition-colors text-left cursor-pointer"
-                  >
-                    ✦ {p}
-                  </button>
-                ))}
+              <div className="flex flex-nowrap items-center gap-2 overflow-x-auto no-scrollbar">
+                {isColdStart ? (
+                  COLD_START_EXAMPLES.map((example) => (
+                    <button
+                      key={example}
+                      type="button"
+                      onClick={() => fillInputAndFocus(example)}
+                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 text-[11.5px] text-white/75 hover:text-white bg-white/[0.06] hover:bg-white/[0.13] border border-white/[0.08] px-2.5 py-1 rounded-full transition-all active:scale-[0.98] cursor-pointer"
+                    >
+                      <Sparkles
+                        size={12}
+                        strokeWidth={1.6}
+                        className="text-white/55 shrink-0"
+                      />
+                      <span>{example}</span>
+                    </button>
+                  ))
+                ) : (
+                  <>
+                    {/* 坑位 1 · 场景感知 / 剪贴板直达 */}
+                    {activeContext && activeContext.name.trim() ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          fillInputAndFocus(`关于「${activeContext.name}」：`)
+                        }
+                        className="shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 text-[11.5px] text-white/80 hover:text-white bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.08] px-2.5 py-1 rounded-full transition-all active:scale-[0.98] cursor-pointer"
+                      >
+                        <Sparkles
+                          size={12.5}
+                          strokeWidth={1.6}
+                          className="text-[#E5A24B] shrink-0"
+                        />
+                        <span>
+                          记「{truncateShortName(activeContext.name)}」进展
+                        </span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void handleClipboardPaste()}
+                        className="shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 text-[11.5px] text-white/80 hover:text-white bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.08] px-2.5 py-1 rounded-full transition-all active:scale-[0.98] cursor-pointer"
+                      >
+                        <ClipboardPaste
+                          size={12.5}
+                          strokeWidth={1.6}
+                          className="text-white/60 shrink-0"
+                        />
+                        <span>粘贴微信解析</span>
+                      </button>
+                    )}
+
+                    {/* 坑位 2 · 滞留等待钩子 */}
+                    <button
+                      type="button"
+                      onClick={() => fillInputAndFocus(slot2Data.fillText)}
+                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 text-[11.5px] text-white/80 hover:text-white bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.08] px-2.5 py-1 rounded-full transition-all active:scale-[0.98] cursor-pointer"
+                    >
+                      {slot2Data.kind === "waiting" ? (
+                        <Clock
+                          size={12.5}
+                          strokeWidth={1.6}
+                          className="text-[#E5A24B] shrink-0"
+                        />
+                      ) : slot2Data.kind === "todo" ? (
+                        <ArrowRight
+                          size={12.5}
+                          strokeWidth={1.6}
+                          className="text-white/60 shrink-0"
+                        />
+                      ) : (
+                        <Plus
+                          size={12.5}
+                          strokeWidth={1.6}
+                          className="text-white/60 shrink-0"
+                        />
+                      )}
+                      <span>{slot2Data.label}</span>
+                    </button>
+
+                    {/* 坑位 3 · 今日日程收尾 / 智能焦点 */}
+                    {slot3ScheduleTask ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          fillInputAndFocus(`「${slot3ScheduleTask.title}」纪要：`)
+                        }
+                        className="shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 text-[11.5px] text-white/80 hover:text-white bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.08] px-2.5 py-1 rounded-full transition-all active:scale-[0.98] cursor-pointer"
+                      >
+                        <PenLine
+                          size={12.5}
+                          strokeWidth={1.6}
+                          className="text-white/60 shrink-0"
+                        />
+                        <span>
+                          记「{truncateShortName(slot3ScheduleTask.title)}」纪要
+                        </span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={suggestingFocus}
+                        onClick={() => void handleSuggestFocus()}
+                        className="shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 text-[11.5px] text-[#D8CCFF] hover:text-white bg-[#9B7CF8]/[0.14] hover:bg-[#9B7CF8]/[0.24] border border-[#9B7CF8]/30 px-2.5 py-1 rounded-full transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer"
+                      >
+                        {suggestingFocus ? (
+                          <Loader2
+                            size={12.5}
+                            strokeWidth={1.6}
+                            className="animate-spin text-[#C4B5FD] shrink-0"
+                          />
+                        ) : (
+                          <Sparkles
+                            size={12.5}
+                            strokeWidth={1.6}
+                            className="text-[#C4B5FD] shrink-0"
+                          />
+                        )}
+                        <span>
+                          {suggestingFocus ? "Neon 推荐中…" : "AI 推荐今日焦点"}
+                        </span>
+                      </button>
+                    )}
+                  </>
+                )}
               </div>
+
+              {inlineHint && (
+                <div className="text-[11px] text-white/60 pl-1">
+                  {inlineHint}
+                </div>
+              )}
             </motion.div>
           )}
 

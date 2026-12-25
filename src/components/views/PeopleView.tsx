@@ -11,6 +11,8 @@ interface PeopleViewProps {
   matters: Matter[];
   contextLogs: ContextLog[];
   timezone: string;
+  selectedPersonId?: string | null;
+  onSelectPerson?: (personId: string | null) => void;
   onToggleDone: (task: Task) => void;
   onOpenPing: (task: Task, personName: string) => void;
   onRefresh: () => Promise<void>;
@@ -22,6 +24,8 @@ export function PeopleView({
   tasks,
   contextLogs,
   timezone,
+  selectedPersonId,
+  onSelectPerson,
   onToggleDone,
   onOpenPing,
   onRefresh,
@@ -179,11 +183,19 @@ export function PeopleView({
             );
             const logs = contextLogs.filter((l) => l.person_id === p.id);
             const isEditing = editingId === p.id;
+            const isSelected = selectedPersonId === p.id;
 
             return (
               <div
                 key={p.id}
-                className="pebble-card p-6 flex flex-col justify-between gap-4"
+                onClick={() =>
+                  onSelectPerson?.(isSelected ? null : p.id)
+                }
+                className={`pebble-card p-6 flex flex-col justify-between gap-4 cursor-pointer transition-all ${
+                  isSelected
+                    ? "ring-2 ring-[#D46A43]/35 border-[#D46A43]/40"
+                    : ""
+                }`}
               >
                 <div>
                   <div className="flex items-center justify-between gap-2 pb-4 border-b border-[rgba(31,28,24,0.06)]">
@@ -205,7 +217,8 @@ export function PeopleView({
                     </div>
                     <button
                       type="button"
-                      onClick={() => {
+                      onClick={(e) => {
+                        e.stopPropagation();
                         if (isEditing) {
                           setEditingId(null);
                         } else {
@@ -221,7 +234,10 @@ export function PeopleView({
                   </div>
 
                   {isEditing ? (
-                    <div className="mt-3 space-y-2">
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="mt-3 space-y-2"
+                    >
                       <input
                         type="text"
                         value={editRole}
@@ -283,7 +299,10 @@ export function PeopleView({
                               </span>
                               <button
                                 type="button"
-                                onClick={() => onOpenPing(t, p.name)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onOpenPing(t, p.name);
+                                }}
                                 className="shrink-0 tabular text-[11px] px-2 py-0.5 rounded-full bg-[#FDF4E6] text-[#E5A24B] font-medium cursor-pointer hover:opacity-85"
                               >
                                 催({days}d)
@@ -309,6 +328,7 @@ export function PeopleView({
                             <input
                               type="checkbox"
                               checked={false}
+                              onClick={(e) => e.stopPropagation()}
                               onChange={(e) => {
                                 const rect =
                                   e.currentTarget.getBoundingClientRect();

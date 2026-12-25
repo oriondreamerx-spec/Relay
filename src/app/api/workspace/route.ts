@@ -31,7 +31,7 @@ export async function GET() {
           .limit(300),
         supabase
           .from("stream_events")
-          .select("*")
+          .select("*", { count: "exact" })
           .order("created_at", { ascending: false })
           .limit(40),
       ]);
@@ -53,6 +53,7 @@ export async function GET() {
       people: peopleRes.data ?? [],
       contextLogs: logsRes.data ?? [],
       streamEvents: eventsRes.data ?? [],
+      streamEventCount: eventsRes.count ?? (eventsRes.data?.length ?? 0),
       serverDate: now.todayDateStr,
       timezone: now.timezone,
     };

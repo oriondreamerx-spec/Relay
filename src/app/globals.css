@@ -361,6 +361,15 @@ body {
   box-shadow: 0 4px 14px rgba(24, 20, 15, 0.28);
 }
 
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
