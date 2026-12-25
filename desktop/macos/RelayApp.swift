@@ -1,0 +1,546 @@
+import Cocoa
+import WebKit
+
+private enum RelayConfig {
+    static let defaultURLString = "https://relay-two-alpha.vercel.app"
+    static let bundleName = "Relay"
+    static let windowAutosaveName = "RelayMainWindow"
+    static let darkBackground = NSColor(srgbRed: 0x11 / 255.0, green: 0x12 / 255.0, blue: 0x14 / 255.0, alpha: 1.0)
+    static let lightBackground = NSColor(srgbRed: 0xf7 / 255.0, green: 0xf6 / 255.0, blue: 0xf2 / 255.0, alpha: 1.0)
+
+    static var startURL: URL {
+        if let raw = ProcessInfo.processInfo.environment["RELAY_URL"],
+           let url = URL(string: raw), !raw.isEmpty {
+            return url
+        }
+        return URL(string: defaultURLString)!
+    }
+}
+
+final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, WKDownloadDelegate {
+    private var window: NSWindow!
+    private var webView: WKWebView!
+    private var statusItem: NSStatusItem!
+    private var statusMenu: NSMenu!
+    private var isQuitting = false
+    private var downloadDestinations: [ObjectIdentifier: URL] = [:]
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        setupMainMenu()
+        setupStatusBarItem()
+        setupWindowAndWebView()
+        loadHomePage()
+
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        isQuitting = true
+        return .terminateNow
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        // Keep running in the menu bar when the main window is closed.
+        return false
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showMainWindow()
+        return true
+    }
+
+    // MARK: - Window & WebView
+
+    private func setupWindowAndWebView() {
+        let initialRect = NSRect(x: 0, y: 0, width: 1280, height: 820)
+        window = NSWindow(
+            contentRect: initialRect,
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = RelayConfig.bundleName
+        window.minSize = NSSize(width: 860, height: 580)
+        window.titlebarAppearsTransparent = true
+        window.backgroundColor = RelayConfig.darkBackground
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+
+        if !window.setFrameUsingName(RelayConfig.windowAutosaveName) {
+            window.center()
+        }
+        window.setFrameAutosaveName(RelayConfig.windowAutosaveName)
+
+        let userContentController = WKUserContentController()
+        userContentController.add(self, name: "relayTheme")
+
+        let themeBridgeScript = """
+        (function() {
+          function notifyTheme() {
+            var t = document.documentElement.getAttribute('data-theme') || 'dark';
+            if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.relayTheme) {
+              window.webkit.messageHandlers.relayTheme.postMessage(t);
+            }
+          }
+          var observer = new MutationObserver(notifyTheme);
+          observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+          if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', notifyTheme);
+          } else {
+            notifyTheme();
+          }
+        })();
+        """
+        userContentController.addUserScript(
+            WKUserScript(source: themeBridgeScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
+        )
+
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .default()
+        config.userContentController = userContentController
+        config.preferences.javaScriptCanOpenWindowsAutomatically = false
+
+        webView = WKWebView(frame: window.contentView?.bounds ?? initialRect, configuration: config)
+        webView.autoresizingMask = [.width, .height]
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+        webView.allowsBackForwardNavigationGestures = false
+        webView.setValue(false, forKey: "drawsBackground")
+        if #available(macOS 13.3, *) {
+            webView.isInspectable = true
+        }
+
+        window.contentView = webView
+    }
+
+    private func loadHomePage() {
+        let request = URLRequest(url: RelayConfig.startURL, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 30)
+        webView.load(request)
+    }
+
+    // MARK: - Window Actions
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if isQuitting {
+            return true
+        }
+        // Hide to menu bar instead of quitting.
+        sender.orderOut(nil)
+        return false
+    }
+
+    @objc private func showMainWindow() {
+        if window.isMiniaturized {
+            window.deminiaturize(nil)
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func toggleMainWindow() {
+        if window.isVisible && NSApp.isActive {
+            window.orderOut(nil)
+        } else {
+            showMainWindow()
+        }
+    }
+
+    @objc private func reloadPage() {
+        if webView.url == nil || webView.url?.scheme == "about" {
+            loadHomePage()
+        } else {
+            webView.reload()
+        }
+    }
+
+    @objc private func goHome() {
+        loadHomePage()
+        showMainWindow()
+    }
+
+    @objc private func openInDefaultBrowser() {
+        let targetURL = (webView.url?.scheme?.hasPrefix("http") == true) ? webView.url! : RelayConfig.startURL
+        NSWorkspace.shared.open(targetURL)
+    }
+
+    @objc private func zoomIn() {
+        webView.pageZoom = min(webView.pageZoom + 0.1, 2.0)
+    }
+
+    @objc private func zoomOut() {
+        webView.pageZoom = max(webView.pageZoom - 0.1, 0.7)
+    }
+
+    @objc private func resetZoom() {
+        webView.pageZoom = 1.0
+    }
+
+    @objc private func quitApp() {
+        isQuitting = true
+        NSApp.terminate(nil)
+    }
+
+    // MARK: - Status Bar (Menu Bar)
+
+    private func setupStatusBarItem() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let button = statusItem.button {
+            button.image = makeStatusBarIcon()
+            button.toolTip = "Relay 工作台（左键显示/隐藏，右键菜单）"
+            button.target = self
+            button.action = #selector(statusItemClicked(_:))
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        }
+
+        statusMenu = NSMenu()
+        let toggleItem = NSMenuItem(title: "显示 / 隐藏 Relay", action: #selector(toggleMainWindow), keyEquivalent: "")
+        toggleItem.target = self
+        statusMenu.addItem(toggleItem)
+
+        let reloadItem = NSMenuItem(title: "刷新页面", action: #selector(reloadPage), keyEquivalent: "")
+        reloadItem.target = self
+        statusMenu.addItem(reloadItem)
+
+        let browserItem = NSMenuItem(title: "在浏览器中打开", action: #selector(openInDefaultBrowser), keyEquivalent: "")
+        browserItem.target = self
+        statusMenu.addItem(browserItem)
+
+        statusMenu.addItem(.separator())
+
+        let quitItem = NSMenuItem(title: "退出 Relay", action: #selector(quitApp), keyEquivalent: "q")
+        quitItem.target = self
+        statusMenu.addItem(quitItem)
+    }
+
+    @objc private func statusItemClicked(_ sender: NSStatusBarButton) {
+        guard let event = NSApp.currentEvent else {
+            toggleMainWindow()
+            return
+        }
+        if event.type == .rightMouseUp || event.modifierFlags.contains(.control) {
+            statusItem.menu = statusMenu
+            statusItem.button?.performClick(nil)
+            statusItem.menu = nil
+        } else {
+            toggleMainWindow()
+        }
+    }
+
+    private func makeStatusBarIcon() -> NSImage {
+        let size = NSSize(width: 18, height: 18)
+        let image = NSImage(size: size, flipped: false) { _ in
+            NSColor.black.setStroke()
+
+            // Outer rounded frame matching Relay's workbench grid mark
+            let outer = NSBezierPath(roundedRect: NSRect(x: 2.25, y: 2.25, width: 13.5, height: 13.5), xRadius: 3.0, yRadius: 3.0)
+            outer.lineWidth = 1.6
+            outer.stroke()
+
+            // Horizontal divider (flipped=false, so y is from bottom)
+            let hLine = NSBezierPath()
+            hLine.move(to: NSPoint(x: 2.25, y: 10.5))
+            hLine.line(to: NSPoint(x: 15.75, y: 10.5))
+            hLine.lineWidth = 1.5
+            hLine.stroke()
+
+            // Vertical divider in lower section
+            let vLine = NSBezierPath()
+            vLine.move(to: NSPoint(x: 7.5, y: 10.5))
+            vLine.line(to: NSPoint(x: 7.5, y: 2.25))
+            vLine.lineWidth = 1.5
+            vLine.stroke()
+
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+
+    // MARK: - Main Application Menu (enables Cmd+C/V/X/A/Z, Cmd+R, Cmd+W, Cmd+Q)
+
+    private func setupMainMenu() {
+        let mainMenu = NSMenu()
+
+        // App Menu
+        let appMenuItem = NSMenuItem()
+        mainMenu.addItem(appMenuItem)
+        let appMenu = NSMenu(title: RelayConfig.bundleName)
+        appMenu.addItem(withTitle: "关于 Relay", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "隐藏 Relay", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        let hideOthers = appMenu.addItem(withTitle: "隐藏其他", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+        hideOthers.keyEquivalentModifierMask = [.command, .option]
+        appMenu.addItem(withTitle: "全部显示", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        let quitMenuItem = NSMenuItem(title: "退出 Relay", action: #selector(quitApp), keyEquivalent: "q")
+        quitMenuItem.target = self
+        appMenu.addItem(quitMenuItem)
+        appMenuItem.submenu = appMenu
+
+        // Edit Menu (essential for Copy/Paste/Cut/Undo/Select All in WKWebView)
+        let editMenuItem = NSMenuItem()
+        mainMenu.addItem(editMenuItem)
+        let editMenu = NSMenu(title: "编辑")
+        editMenu.addItem(withTitle: "撤销", action: Selector(("undo:")), keyEquivalent: "z")
+        let redo = editMenu.addItem(withTitle: "重做", action: Selector(("redo:")), keyEquivalent: "Z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "拷贝", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editMenuItem.submenu = editMenu
+
+        // View Menu
+        let viewMenuItem = NSMenuItem()
+        mainMenu.addItem(viewMenuItem)
+        let viewMenu = NSMenu(title: "显示")
+        let reloadItem = NSMenuItem(title: "刷新页面", action: #selector(reloadPage), keyEquivalent: "r")
+        reloadItem.target = self
+        viewMenu.addItem(reloadItem)
+        let homeItem = NSMenuItem(title: "回到工作台首页", action: #selector(goHome), keyEquivalent: "")
+        homeItem.target = self
+        viewMenu.addItem(homeItem)
+        viewMenu.addItem(.separator())
+        let zoomInItem = NSMenuItem(title: "放大", action: #selector(zoomIn), keyEquivalent: "+")
+        zoomInItem.target = self
+        viewMenu.addItem(zoomInItem)
+        let zoomOutItem = NSMenuItem(title: "缩小", action: #selector(zoomOut), keyEquivalent: "-")
+        zoomOutItem.target = self
+        viewMenu.addItem(zoomOutItem)
+        let resetZoomItem = NSMenuItem(title: "实际大小", action: #selector(resetZoom), keyEquivalent: "0")
+        resetZoomItem.target = self
+        viewMenu.addItem(resetZoomItem)
+        viewMenu.addItem(.separator())
+        let fullScreen = viewMenu.addItem(withTitle: "进入全屏幕", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
+        fullScreen.keyEquivalentModifierMask = [.command, .control]
+        viewMenuItem.submenu = viewMenu
+
+        // Window Menu
+        let windowMenuItem = NSMenuItem()
+        mainMenu.addItem(windowMenuItem)
+        let windowMenu = NSMenu(title: "窗口")
+        windowMenu.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowMenu.addItem(withTitle: "关闭窗口（最小化到菜单栏）", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        windowMenuItem.submenu = windowMenu
+
+        NSApp.mainMenu = mainMenu
+    }
+
+    // MARK: - Theme Sync
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == "relayTheme", let theme = message.body as? String else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            if theme == "light" {
+                self.window.backgroundColor = RelayConfig.lightBackground
+                self.window.appearance = NSAppearance(named: .aqua)
+            } else {
+                self.window.backgroundColor = RelayConfig.darkBackground
+                self.window.appearance = NSAppearance(named: .darkAqua)
+            }
+        }
+    }
+
+    // MARK: - Navigation & Downloads (.ics)
+
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
+        decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+    ) {
+        guard let url = navigationAction.request.url else {
+            decisionHandler(.allow)
+            return
+        }
+
+        // Handle .ics calendar export explicitly as a download
+        if url.path.hasSuffix("/ics") || url.pathExtension.lowercased() == "ics" {
+            decisionHandler(.download)
+            return
+        }
+
+        // Keep same-origin or local/about navigations inside the app; open external links in default browser.
+        if let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" {
+            let allowedHost = RelayConfig.startURL.host
+            if url.host != allowedHost && navigationAction.navigationType == .linkActivated {
+                NSWorkspace.shared.open(url)
+                decisionHandler(.cancel)
+                return
+            }
+        }
+
+        decisionHandler(.allow)
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationResponse: WKNavigationResponse,
+        decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void
+    ) {
+        if let httpResponse = navigationResponse.response as? HTTPURLResponse {
+            let disposition = (httpResponse.allHeaderFields["Content-Disposition"] as? String)
+                ?? (httpResponse.allHeaderFields["content-disposition"] as? String)
+                ?? ""
+            let mimeType = navigationResponse.response.mimeType?.lowercased() ?? ""
+            if disposition.lowercased().contains("attachment") || mimeType == "text/calendar" || !navigationResponse.canShowMIMEType {
+                decisionHandler(.download)
+                return
+            }
+        }
+        decisionHandler(.allow)
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        download.delegate = self
+    }
+
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        download.delegate = self
+    }
+
+    func download(
+        _ download: WKDownload,
+        decideDestinationUsing response: URLResponse,
+        suggestedFilename: String,
+        completionHandler: @escaping (URL?) -> Void
+    ) {
+        let downloadsDir = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        let safeName = suggestedFilename.isEmpty ? "relay-event.ics" : suggestedFilename
+        var destURL = downloadsDir.appendingPathComponent(safeName)
+
+        let base = destURL.deletingPathExtension().lastPathComponent
+        let ext = destURL.pathExtension
+        var index = 1
+        while FileManager.default.fileExists(atPath: destURL.path) {
+            let candidate = ext.isEmpty ? "\(base)-\(index)" : "\(base)-\(index).\(ext)"
+            destURL = downloadsDir.appendingPathComponent(candidate)
+            index += 1
+        }
+
+        downloadDestinations[ObjectIdentifier(download)] = destURL
+        completionHandler(destURL)
+    }
+
+    func downloadDidFinish(_ download: WKDownload) {
+        let key = ObjectIdentifier(download)
+        if let destURL = downloadDestinations.removeValue(forKey: key) {
+            // Open .ics directly in macOS Calendar; reveal other downloads in Finder.
+            if destURL.pathExtension.lowercased() == "ics" {
+                NSWorkspace.shared.open(destURL)
+            } else {
+                NSWorkspace.shared.activateFileViewerSelecting([destURL])
+            }
+        }
+    }
+
+    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        downloadDestinations.removeValue(forKey: ObjectIdentifier(download))
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        createWebViewWith configuration: WKWebViewConfiguration,
+        for navigationAction: WKNavigationAction,
+        windowFeatures: WKWindowFeatures
+    ) -> WKWebView? {
+        if let url = navigationAction.request.url {
+            if url.host == RelayConfig.startURL.host {
+                webView.load(navigationAction.request)
+            } else {
+                NSWorkspace.shared.open(url)
+            }
+        }
+        return nil
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        let nsError = error as NSError
+        // Ignore cancelled navigations (e.g. converted to download or rapid click)
+        if nsError.code == NSURLErrorCancelled || nsError.domain == "WebKitErrorDomain" && nsError.code == 102 {
+            return
+        }
+        showOfflineFallback(message: error.localizedDescription)
+    }
+
+    private func showOfflineFallback(message: String) {
+        let escaped = message
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+        let html = """
+        <!doctype html>
+        <html lang="zh-CN">
+        <head>
+          <meta charset="utf-8" />
+          <style>
+            body {
+              margin: 0; height: 100vh; display: flex; align-items: center; justify-content: center;
+              background: #111214; color: #eceef2;
+              font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+            }
+            .card {
+              width: 360px; padding: 24px; border-radius: 6px;
+              background: #181a1e; border: 1px solid #24272d;
+            }
+            h1 { margin: 0 0 8px; font-size: 16px; font-weight: 600; }
+            p { margin: 0 0 18px; font-size: 13px; color: #9aa0aa; line-height: 1.5; }
+            button {
+              padding: 7px 14px; border-radius: 4px; border: 1px solid #32363f;
+              background: #e4e7ec; color: #111214; font-size: 13px; font-weight: 500; cursor: pointer;
+            }
+          </style>
+        </head>
+        <body>
+          <div class="card">
+            <h1>暂时无法连接到 Relay</h1>
+            <p>\(escaped)</p>
+            <button onclick="window.location.href='\(RelayConfig.startURL.absoluteString)'">重新连接</button>
+          </div>
+        </body>
+        </html>
+        """
+        webView.loadHTMLString(html, baseURL: nil)
+    }
+
+    // MARK: - JS Alert / Confirm Support
+
+    func webView(
+        _ webView: WKWebView,
+        runJavaScriptAlertPanelWithMessage message: String,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping () -> Void
+    ) {
+        let alert = NSAlert()
+        alert.messageText = RelayConfig.bundleName
+        alert.informativeText = message
+        alert.addButton(withTitle: "好")
+        alert.beginSheetModal(for: window) { _ in completionHandler() }
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        runJavaScriptConfirmPanelWithMessage message: String,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping (Bool) -> Void
+    ) {
+        let alert = NSAlert()
+        alert.messageText = RelayConfig.bundleName
+        alert.informativeText = message
+        alert.addButton(withTitle: "确定")
+        alert.addButton(withTitle: "取消")
+        alert.beginSheetModal(for: window) { response in
+            completionHandler(response == .alertFirstButtonReturn)
+        }
+    }
+}
+
+let app = NSApplication.shared
+app.setActivationPolicy(.regular)
+let delegate = RelayAppDelegate()
+app.delegate = delegate
+app.run()
