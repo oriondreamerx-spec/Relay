@@ -174,10 +174,10 @@ export const EXTRACT_TEMPLATE_SCHEMA: Schema = {
   },
 };
 
-export const FOCUS_SUGGEST_SYSTEM_PROMPT = `你是个人 AI 工作台「Dawn（晨光）」的优先级参谋。请从用户的【当前活跃待办列表】中，综合考量滞留天数（first_seen_date）、截止时间、阻塞风险和事项重要度，推荐今日最应该推进的 3 项焦点任务。
+export const FOCUS_SUGGEST_SYSTEM_PROMPT = `你是个人 AI 工作台「Dawn（晨光）」的优先级参谋。请从用户的【未完成待办列表】中，综合考量截止时间（deadline）、等待/滞留时长（waitingDays）和所属项目（project），挑选今日最需推进的最多 3 项焦点任务。
 
 要求：
-1. 只能从给定的活跃 todo 任务中选择，返回精确的 task_id。
+1. 只能从给定的未完成待办中选择，返回精确的 task_id。
 2. 每条附带一句极简推荐理由（不超过 25 字，不含 Emoji）。
 3. 返回标准 JSON。`;
 

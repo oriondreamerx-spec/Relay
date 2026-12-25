@@ -788,21 +788,24 @@ export function DynamicIsland({
     }
   }, [fillInputAndFocus, input, showInlineHint]);
 
-  // Neon AI focus-suggest action (Slot 3 fallback)
+  // AI focus-suggest action (Slot 3 fallback)
   const handleSuggestFocus = useCallback(async () => {
     if (suggestingFocus) return;
     if (isOffline) {
-      showInlineHint("网络已断开，无法获取 AI 推荐");
+      showInlineHint("网络已断开，无法获取推荐");
       return;
     }
     setSuggestingFocus(true);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 32000);
     try {
       const res = await fetch("/api/ai/focus-suggest", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ apply: true }),
+        signal: controller.signal,
       });
-      const data = (await res.json()) as {
+      const data = (await res.json().catch(() => ({}))) as {
         recommendations?: Array<{
           task_id: string;
           title: string;
@@ -812,18 +815,28 @@ export function DynamicIsland({
         message?: string;
       };
       if (!res.ok) {
-        showInlineHint(data.error || "Neon 焦点推荐失败");
+        const reason = data.error || `请求失败（HTTP ${res.status}）`;
+        showInlineHint(`推荐今日焦点失败：${reason}`);
+        onNotify(`推荐今日焦点失败：${reason}`);
       } else if (!data.recommendations || data.recommendations.length === 0) {
         showInlineHint(data.message || "当前暂无可推荐的待办任务");
       } else {
         await onFocusSuggested(data.recommendations.length);
       }
-    } catch {
-      showInlineHint("网络异常，无法获取 AI 推荐");
+    } catch (err) {
+      const reason =
+        err instanceof Error && err.name === "AbortError"
+          ? "请求超时（>30s），请稍后重试"
+          : err instanceof Error
+            ? err.message
+            : "网络连接异常";
+      showInlineHint(`推荐今日焦点失败：${reason}`);
+      onNotify(`推荐今日焦点失败：${reason}`);
     } finally {
+      clearTimeout(timer);
       setSuggestingFocus(false);
     }
-  }, [isOffline, onFocusSuggested, showInlineHint, suggestingFocus]);
+  }, [isOffline, onFocusSuggested, onNotify, showInlineHint, suggestingFocus]);
 
   // Fetch AI ping draft inside island
   const fetchPingDraft = useCallback(
@@ -1743,7 +1756,7 @@ export function DynamicIsland({
                             />
                           )}
                           <span>
-                            {suggestingFocus ? "Neon 推荐中…" : "AI 推荐今日焦点"}
+                            {suggestingFocus ? "正在推荐…" : "推荐今日焦点"}
                           </span>
                         </button>
                       )}

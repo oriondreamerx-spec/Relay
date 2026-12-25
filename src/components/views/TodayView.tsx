@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Calendar, Sparkles, MessageSquare, CheckCircle2 } from "lucide-react";
+import { Calendar, Sparkles, MessageSquare, CheckCircle2, Loader2 } from "lucide-react";
 import type { Matter, Person, Task } from "@/types/relay";
 import { calcDaysSince, formatTimeHM, isSameDayInTimezone } from "@/lib/date";
 
@@ -79,28 +79,38 @@ export function TodayView({
   async function handleSuggestFocus() {
     if (suggesting) return;
     setSuggesting(true);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 32000);
     try {
       const res = await fetch("/api/ai/focus-suggest", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ apply: true }),
+        signal: controller.signal,
       });
-      const data = (await res.json()) as {
+      const data = (await res.json().catch(() => ({}))) as {
         recommendations?: Array<{ task_id: string; title: string; reason: string }>;
         error?: string;
         message?: string;
       };
       if (!res.ok) {
-        onNotify(data.error || "焦点推荐失败");
+        const reason = data.error || `请求失败（HTTP ${res.status}）`;
+        onNotify(`推荐今日焦点失败：${reason}`);
       } else if (!data.recommendations || data.recommendations.length === 0) {
         onNotify(data.message || "暂无可推荐的待办任务");
       } else {
         await onFocusSuggested();
         onNotify(`已为你选定 ${data.recommendations.length} 项今日焦点`);
       }
-    } catch {
-      onNotify("网络异常，无法获取 AI 推荐");
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") {
+        onNotify("推荐今日焦点失败：请求超时（>30s），请稍后重试");
+      } else {
+        const reason = err instanceof Error ? err.message : "网络连接异常";
+        onNotify(`推荐今日焦点失败：${reason}`);
+      }
     } finally {
+      clearTimeout(timer);
       setSuggesting(false);
     }
   }
@@ -249,15 +259,20 @@ export function TodayView({
                   className="text-[12px]"
                   style={{ color: "var(--text-muted)" }}
                 >
-                  今日焦点为空，可从事项脉络中勾选，或让 Neon 推荐 3 项高优任务
+                  今日焦点为空，可从事项脉络中勾选，或点击右侧为你挑选 3 项高优任务
                 </span>
                 <button
                   onClick={handleSuggestFocus}
                   disabled={suggesting}
+                  title="根据截止时间与等待时长，从全部待办中为你挑选今日最需推进的事项"
                   className="btn-outline px-2.5 py-1.5 rounded-[4px] text-[12px] flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50"
                 >
-                  <Sparkles size={13} strokeWidth={1.5} />
-                  <span>{suggesting ? "Neon 分析中..." : "AI 推荐今日 3 项焦点"}</span>
+                  {suggesting ? (
+                    <Loader2 size={13} strokeWidth={1.6} className="animate-spin" />
+                  ) : (
+                    <Sparkles size={13} strokeWidth={1.5} />
+                  )}
+                  <span>{suggesting ? "正在推荐..." : "✦ 推荐今日焦点"}</span>
                 </button>
               </div>
             ) : (

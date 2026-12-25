@@ -96,7 +96,11 @@ export function RelayWorkbench() {
   const notify = useCallback((msg: string) => {
     setMiniToast(msg);
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = setTimeout(() => setMiniToast(null), 2400);
+    const isError = /失败|超时|异常|错误/.test(msg);
+    toastTimerRef.current = setTimeout(
+      () => setMiniToast(null),
+      isError ? 4500 : 2400
+    );
   }, []);
 
   const flashCards = useCallback((domIds: string[]) => {
@@ -406,7 +410,7 @@ export function RelayWorkbench() {
     async (count: number) => {
       await fetchWorkspace();
       flashCards(["card-today-focus", "card-today-ring"]);
-      triggerIslandResult(`Neon 已为你选定 ${count} 项今日焦点`);
+      triggerIslandResult(`已为你选定 ${count} 项今日焦点`);
     },
     [fetchWorkspace, flashCards, triggerIslandResult]
   );
@@ -788,7 +792,7 @@ export function RelayWorkbench() {
 
       {/* Floating Mini Pill Toast */}
       {miniToast && (
-        <div className="fixed top-20 right-6 z-[70] px-4 py-2 rounded-full bg-[#1F1C18] text-[#FAF6F0] text-[12px] shadow-xl">
+        <div className="fixed top-20 right-6 z-[70] max-w-[380px] px-4 py-2 rounded-2xl bg-[#1F1C18] text-[#FAF6F0] text-[12px] leading-snug shadow-xl">
           {miniToast}
         </div>
       )}

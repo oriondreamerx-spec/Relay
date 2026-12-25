@@ -1,8 +1,14 @@
 "use client";
 
 import { useState } from "react";
+import { Loader2 } from "lucide-react";
 import type { Matter, Person, Task } from "@/types/relay";
-import { calcDaysSince, formatTimeHM, isSameDayInTimezone } from "@/lib/date";
+import {
+  calcDaysSince,
+  formatScheduleOverviewPhrase,
+  formatTimeHM,
+  isSameDayInTimezone,
+} from "@/lib/date";
 import {
   burstSparkles,
   getCountdownText,
@@ -147,34 +153,49 @@ export function OverviewView({
   const { greeting, dateLabel } = getGreetingText(lightMood, serverDate);
   const isTodayOnly = overviewMode === "today";
 
-  const firstScheduledTime = scheduled[0]
-    ? scheduled[0].due_time_label || formatTimeHM(scheduled[0].due_time, timezone)
+  const firstScheduledPhrase = scheduled[0]
+    ? formatScheduleOverviewPhrase(
+        scheduled[0].due_time,
+        scheduled[0].due_time_label,
+        serverDate,
+        timezone
+      )
     : null;
 
   async function handleSuggestFocus() {
     if (suggesting) return;
     setSuggesting(true);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 32000);
     try {
       const res = await fetch("/api/ai/focus-suggest", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ apply: true }),
+        signal: controller.signal,
       });
-      const data = (await res.json()) as {
+      const data = (await res.json().catch(() => ({}))) as {
         recommendations?: Array<{ task_id: string; title: string; reason: string }>;
         error?: string;
         message?: string;
       };
       if (!res.ok) {
-        onNotify(data.error || "Neon 焦点推荐失败");
+        const reason = data.error || `请求失败（HTTP ${res.status}）`;
+        onNotify(`推荐今日焦点失败：${reason}`);
       } else if (!data.recommendations || data.recommendations.length === 0) {
         onNotify(data.message || "当前暂无可推荐的待办任务");
       } else {
         await onFocusSuggested(data.recommendations.length);
       }
-    } catch {
-      onNotify("网络异常，无法获取 AI 推荐");
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") {
+        onNotify("推荐今日焦点失败：请求超时（>30s），请稍后重试");
+      } else {
+        const reason = err instanceof Error ? err.message : "网络连接异常";
+        onNotify(`推荐今日焦点失败：${reason}`);
+      }
     } finally {
+      clearTimeout(timer);
       setSuggesting(false);
     }
   }
@@ -208,9 +229,9 @@ export function OverviewView({
             </span>
           </div>
           <p className="text-[14.5px] leading-relaxed text-[#635B52]">
-            {scheduled.length > 0 && firstScheduledTime ? (
+            {scheduled.length > 0 && firstScheduledPhrase ? (
               <>
-                今日 {firstScheduledTime} 有「{scheduled[0].title}」，
+                {firstScheduledPhrase} 有「{scheduled[0].title}」，
               </>
             ) : (
               <>今日暂无固定时间日程，</>
@@ -308,25 +329,37 @@ export function OverviewView({
                 今日焦点与日程
               </h2>
             </div>
-            <button
-              type="button"
-              disabled={suggesting}
-              onClick={() => void handleSuggestFocus()}
-              className="px-3 py-1 rounded-full text-[12px] font-medium transition-opacity disabled:opacity-50 cursor-pointer"
-              style={{
-                background: "var(--mood-accent-soft)",
-                color: "var(--mood-accent)",
-              }}
-            >
-              {suggesting ? "✦ Neon 分析中..." : "✦ Neon 推荐焦点"}
-            </button>
+            <div className="relative group/suggest">
+              <button
+                type="button"
+                disabled={suggesting}
+                onClick={() => void handleSuggestFocus()}
+                title="根据截止时间与等待时长，从全部待办中为你挑选今日最需推进的事项"
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[12px] font-medium transition-opacity disabled:opacity-65 cursor-pointer"
+                style={{
+                  background: "var(--mood-accent-soft)",
+                  color: "var(--mood-accent)",
+                }}
+              >
+                {suggesting && (
+                  <Loader2 size={12} strokeWidth={2} className="animate-spin shrink-0" />
+                )}
+                <span>{suggesting ? "正在推荐今日焦点..." : "✦ 推荐今日焦点"}</span>
+              </button>
+              <div
+                role="tooltip"
+                className="pointer-events-none opacity-0 group-hover/suggest:opacity-100 transition-opacity duration-150 absolute right-0 top-full mt-2 z-30 w-[260px] px-3 py-2 rounded-[12px] bg-[#1F1C18] text-[#FAF6F0] text-[11.5px] leading-relaxed shadow-lg"
+              >
+                根据截止时间与等待时长，从全部待办中为你挑选今日最需推进的事项
+              </div>
+            </div>
           </div>
 
           <div className="space-y-2 flex-1">
             {todayTasks.length === 0 ? (
               <div className="py-10 text-center space-y-2">
                 <p className="text-[13.5px] text-[#9A9084]">
-                  今日焦点还是空的，按 ⌘K 轻声说一句，或让 Neon 从待办池为你挑选 3 项
+                  今日焦点还是空的，按 ⌘K 轻声说一句，或点击「✦ 推荐今日焦点」为你挑选 3 项
                 </p>
               </div>
             ) : (

@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
-import { generateStructuredJson, getNeonModel } from "@/lib/gemini";
+import { generateStructuredJson, getHeliumModel } from "@/lib/gemini";
 import {
   FOCUS_SUGGEST_SCHEMA,
   FOCUS_SUGGEST_SYSTEM_PROMPT,
 } from "@/lib/prompts";
 import { calcDaysSince, getNowContext } from "@/lib/date";
+
+export const maxDuration = 60;
 
 export async function POST(request: Request) {
   try {
@@ -16,16 +18,20 @@ export async function POST(request: Request) {
     const supabase = getSupabaseAdmin();
     const now = getNowContext();
 
+    // Only fetch uncompleted todo tasks and active matter titles (no completed history, no context logs)
     const [tasksRes, mattersRes] = await Promise.all([
       supabase
         .from("tasks")
-        .select("id, title, matter_id, first_seen_date, due_time, due_time_label")
+        .select(
+          "id, title, matter_id, first_seen_date, waiting_since, due_time, due_time_label, follow_up_date"
+        )
         .eq("status", "todo")
         .order("first_seen_date", { ascending: true }),
       supabase
         .from("matters")
         .select("id, title")
-        .eq("is_template", false),
+        .eq("is_template", false)
+        .neq("status", "archived"),
     ]);
 
     if (tasksRes.error) throw new Error(tasksRes.error.message);
@@ -42,21 +48,18 @@ export async function POST(request: Request) {
       (mattersRes.data ?? []).map((m) => [m.id, m.title])
     );
 
+    // Compact JSON payload: only task_id + title, project, deadline, waitingDays
     const candidateList = todos.map((t) => ({
       task_id: t.id,
       title: t.title,
-      matter: t.matter_id ? matterMap.get(t.matter_id) || "未归类" : "未归类",
-      first_seen_date: t.first_seen_date,
-      stagnant_days: calcDaysSince(t.first_seen_date),
-      due_time_label: t.due_time_label,
+      project: t.matter_id ? matterMap.get(t.matter_id) || "未归类" : "未归类",
+      deadline: t.due_time_label || t.due_time || t.follow_up_date || null,
+      waitingDays: calcDaysSince(t.waiting_since || t.first_seen_date),
     }));
 
-    const model = getNeonModel();
-    const prompt = [
-      `当前日期：${now.todayDateStr}（星期${now.weekday}）`,
-      "【当前活跃待办列表】",
-      JSON.stringify(candidateList, null, 2),
-    ].join("\n");
+    // Use lightweight fast model (Helium) with 30s timeout
+    const model = getHeliumModel();
+    const prompt = `当前日期：${now.todayDateStr}（星期${now.weekday}）\n未完成待办：${JSON.stringify(candidateList)}`;
 
     const aiRes = await generateStructuredJson<{
       recommendations: Array<{ task_id: string; reason: string }>;
@@ -66,7 +69,7 @@ export async function POST(request: Request) {
       prompt,
       responseSchema: FOCUS_SUGGEST_SCHEMA,
       temperature: 0.2,
-      timeoutMs: 45000,
+      timeoutMs: 30000,
     });
 
     const validIds = new Set(todos.map((t) => t.id));

@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import { Trash2, X } from "lucide-react";
 import type { ContextLog, Matter, Person, Task } from "@/types/relay";
 import { calcDaysSince, formatShortDateTime } from "@/lib/date";
 import { burstSparkles, pickMorandi } from "@/lib/morandi";
@@ -36,25 +37,56 @@ export function MatterDrawer({
   const [newTaskTitle, setNewTaskTitle] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
+  // Inline click-to-edit states
+  const [editingMatterTitle, setEditingMatterTitle] = useState(false);
+  const [matterTitleDraft, setMatterTitleDraft] = useState("");
+  const matterTitleCancelRef = useRef(false);
+  const matterTitleSavingRef = useRef(false);
+
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  const [taskTitleDraft, setTaskTitleDraft] = useState("");
+  const taskTitleCancelRef = useRef(false);
+  const taskTitleSavingRef = useRef(false);
+
+  const [editingWaitingTaskId, setEditingWaitingTaskId] = useState<
+    string | null
+  >(null);
+  const [waitingPersonDraft, setWaitingPersonDraft] = useState("");
+  const waitingCancelRef = useRef(false);
+  const waitingSavingRef = useRef(false);
+
+  const [deletingTaskId, setDeletingTaskId] = useState<string | null>(null);
+
   // SOP template extraction modal inside drawer
   const [extracting, setExtracting] = useState(false);
   const [extractedTemplate, setExtractedTemplate] = useState<Matter | null>(
     null
   );
 
+  const isAnyInlineEditing =
+    editingMatterTitle ||
+    editingTaskId !== null ||
+    editingWaitingTaskId !== null;
+
   useEffect(() => {
     setExtractedTemplate(null);
     setNewTaskTitle("");
+    setEditingMatterTitle(false);
+    setEditingTaskId(null);
+    setEditingWaitingTaskId(null);
   }, [matter?.id]);
 
   useEffect(() => {
     if (!matter) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        if (isAnyInlineEditing) return;
+        onClose();
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [matter, onClose]);
+  }, [matter, onClose, isAnyInlineEditing]);
 
   const personMap = new Map(people.map((p) => [p.id, p.name]));
 
@@ -65,7 +97,216 @@ export function MatterDrawer({
   const matterLogs = matter
     ? contextLogs.filter((l) => l.matter_id === matter.id)
     : [];
-  const mc = matter ? pickMorandi(matter.id) : { color: "#5B7FA6", bg: "#EEF4FA" };
+  const mc = matter
+    ? pickMorandi(matter.id)
+    : { color: "#5B7FA6", bg: "#EEF4FA" };
+
+  // --- Matter title inline edit ---
+  function startEditMatterTitle() {
+    if (!matter) return;
+    matterTitleCancelRef.current = false;
+    matterTitleSavingRef.current = false;
+    setMatterTitleDraft(matter.title);
+    setEditingMatterTitle(true);
+  }
+
+  function cancelEditMatterTitle() {
+    matterTitleCancelRef.current = true;
+    setEditingMatterTitle(false);
+  }
+
+  async function saveMatterTitle() {
+    if (!matter || matterTitleCancelRef.current || matterTitleSavingRef.current) {
+      setEditingMatterTitle(false);
+      return;
+    }
+    const nextTitle = matterTitleDraft.trim();
+    setEditingMatterTitle(false);
+    if (!nextTitle || nextTitle === matter.title) return;
+
+    matterTitleSavingRef.current = true;
+    try {
+      const res = await fetch(`/api/matters/${matter.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: nextTitle }),
+      });
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        onNotify(json.error || "更新项目标题失败");
+        return;
+      }
+      await onRefresh();
+    } catch {
+      onNotify("网络异常，更新项目标题失败");
+    } finally {
+      matterTitleSavingRef.current = false;
+    }
+  }
+
+  // --- Subtask title inline edit ---
+  function startEditTaskTitle(task: Task) {
+    taskTitleCancelRef.current = false;
+    taskTitleSavingRef.current = false;
+    setEditingTaskId(task.id);
+    setTaskTitleDraft(task.title);
+  }
+
+  function cancelEditTaskTitle() {
+    taskTitleCancelRef.current = true;
+    setEditingTaskId(null);
+  }
+
+  async function saveTaskTitle(task: Task) {
+    if (taskTitleCancelRef.current || taskTitleSavingRef.current) {
+      setEditingTaskId(null);
+      return;
+    }
+    const nextTitle = taskTitleDraft.trim();
+    setEditingTaskId(null);
+    if (!nextTitle || nextTitle === task.title) return;
+
+    taskTitleSavingRef.current = true;
+    try {
+      const res = await fetch(`/api/tasks/${task.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: nextTitle }),
+      });
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        onNotify(json.error || "更新子任务失败");
+        return;
+      }
+      await onRefresh();
+    } catch {
+      onNotify("网络异常，更新子任务失败");
+    } finally {
+      taskTitleSavingRef.current = false;
+    }
+  }
+
+  // --- Subtask delete ---
+  async function handleDeleteTask(task: Task) {
+    if (deletingTaskId) return;
+    setDeletingTaskId(task.id);
+    try {
+      const res = await fetch(`/api/tasks/${task.id}`, {
+        method: "DELETE",
+      });
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        onNotify(json.error || "删除子任务失败");
+        return;
+      }
+      await onRefresh();
+      onNotify(`已删除「${task.title}」`);
+    } catch {
+      onNotify("网络异常，删除子任务失败");
+    } finally {
+      setDeletingTaskId(null);
+    }
+  }
+
+  // --- Waiting person inline edit / clear ---
+  function startEditWaitingPerson(task: Task) {
+    waitingCancelRef.current = false;
+    waitingSavingRef.current = false;
+    const currentName = task.person_id ? personMap.get(task.person_id) || "" : "";
+    setEditingWaitingTaskId(task.id);
+    setWaitingPersonDraft(currentName);
+  }
+
+  function cancelEditWaitingPerson() {
+    waitingCancelRef.current = true;
+    setEditingWaitingTaskId(null);
+  }
+
+  async function clearWaitingPerson(task: Task) {
+    if (waitingSavingRef.current) return;
+    waitingCancelRef.current = true;
+    waitingSavingRef.current = true;
+    setEditingWaitingTaskId(null);
+    try {
+      const res = await fetch(`/api/tasks/${task.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ person_id: null, status: "todo" }),
+      });
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        onNotify(json.error || "清除等待人失败");
+        return;
+      }
+      await onRefresh();
+      onNotify("已清除等待人并恢复为待办");
+    } catch {
+      onNotify("网络异常，清除等待人失败");
+    } finally {
+      waitingSavingRef.current = false;
+    }
+  }
+
+  async function saveWaitingPerson(task: Task) {
+    if (waitingCancelRef.current || waitingSavingRef.current) {
+      setEditingWaitingTaskId(null);
+      return;
+    }
+    const trimmed = waitingPersonDraft.trim();
+    const currentName = task.person_id ? personMap.get(task.person_id) || "" : "";
+    setEditingWaitingTaskId(null);
+
+    if (!trimmed) {
+      await clearWaitingPerson(task);
+      return;
+    }
+    if (trimmed === currentName && task.person_id) return;
+
+    waitingSavingRef.current = true;
+    try {
+      const lower = trimmed.toLowerCase();
+      let matched = people.find(
+        (p) =>
+          p.name.trim().toLowerCase() === lower ||
+          (p.aliases || []).some((a) => a.trim().toLowerCase() === lower)
+      );
+
+      let targetPersonId = matched?.id ?? null;
+
+      if (!targetPersonId) {
+        const createRes = await fetch("/api/people", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: trimmed }),
+        });
+        const createJson = (await createRes.json().catch(() => ({}))) as {
+          person?: Person;
+          error?: string;
+        };
+        if (!createRes.ok || !createJson.person) {
+          onNotify(createJson.error || "创建协作人失败");
+          return;
+        }
+        targetPersonId = createJson.person.id;
+      }
+
+      const res = await fetch(`/api/tasks/${task.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ person_id: targetPersonId }),
+      });
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        onNotify(json.error || "更新等待人失败");
+        return;
+      }
+      await onRefresh();
+    } catch {
+      onNotify("网络异常，更新等待人失败");
+    } finally {
+      waitingSavingRef.current = false;
+    }
+  }
 
   async function handleAddSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -127,19 +368,49 @@ export function MatterDrawer({
             initial={{ x: "100%" }}
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
-            transition={{ type: "spring", stiffness: 360, damping: 34, mass: 0.9 }}
+            transition={{
+              type: "spring",
+              stiffness: 360,
+              damping: 34,
+              mass: 0.9,
+            }}
             className="drawer-panel fixed top-0 right-0 h-full w-full max-w-[470px] flex flex-col"
           >
             {/* Header */}
             <div className="px-6 py-5 border-b border-[rgba(31,28,24,0.06)] flex items-center justify-between gap-2 shrink-0">
-              <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
                 <span
                   className="w-3 h-3 rounded-full shrink-0"
                   style={{ background: mc.color }}
                 />
-                <h2 className="font-serif-journal text-[18px] font-semibold text-[#1F1C18] truncate">
-                  {matter.title}
-                </h2>
+                {editingMatterTitle ? (
+                  <input
+                    type="text"
+                    autoFocus
+                    value={matterTitleDraft}
+                    onChange={(e) => setMatterTitleDraft(e.target.value)}
+                    onBlur={() => void saveMatterTitle()}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        void saveMatterTitle();
+                      } else if (e.key === "Escape") {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        cancelEditMatterTitle();
+                      }
+                    }}
+                    className="font-serif-journal text-[18px] font-semibold text-[#1F1C18] bg-[#FAF6F0] border border-[rgba(31,28,24,0.18)] rounded-[8px] px-2 py-0.5 min-w-0 flex-1 focus:outline-none focus:border-[#1F1C18]"
+                  />
+                ) : (
+                  <h2
+                    onClick={startEditMatterTitle}
+                    title="点击编辑项目标题"
+                    className="font-serif-journal text-[18px] font-semibold text-[#1F1C18] truncate cursor-text rounded-[6px] px-1.5 -mx-1.5 py-0.5 hover:bg-[#FAF6F0] transition-colors"
+                  >
+                    {matter.title}
+                  </h2>
+                )}
                 <span className="tabular text-[12.5px] text-[#9A9084] shrink-0">
                   {doneCount}/{matterTasks.length}
                 </span>
@@ -151,7 +422,7 @@ export function MatterDrawer({
                   onClick={() => void handleExtractSop()}
                   className="px-3 py-1 rounded-full text-[12px] bg-[#FAF6F0] border border-[rgba(31,28,24,0.08)] text-[#4E4A45] hover:text-[#1F1C18] disabled:opacity-45 cursor-pointer transition-colors"
                 >
-                  {extracting ? "Neon 抽离中..." : "存为 SOP 模板"}
+                  {extracting ? "抽离中..." : "存为 SOP 模板"}
                 </button>
                 <button
                   type="button"
@@ -170,7 +441,7 @@ export function MatterDrawer({
                 <div className="rounded-[18px] bg-[#EEF3EF] border border-[#6B7C6E]/20 p-4 space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[12.5px] font-semibold text-[#6B7C6E]">
-                      ✦ Gemini Neon 已沉淀 SOP 模板：{extractedTemplate.title}
+                      ✦ 已沉淀 SOP 模板：{extractedTemplate.title}
                     </span>
                     <button
                       type="button"
@@ -196,6 +467,11 @@ export function MatterDrawer({
                 <h3 className="text-[12.5px] font-semibold text-[#635B52] mb-3">
                   全部子任务
                 </h3>
+                <datalist id="matter-drawer-people-list">
+                  {people.map((p) => (
+                    <option key={p.id} value={p.name} />
+                  ))}
+                </datalist>
                 <div className="space-y-2 mb-3.5">
                   {matterTasks.length === 0 ? (
                     <div className="py-4 text-[13px] text-[#9A9084]">
@@ -204,6 +480,8 @@ export function MatterDrawer({
                   ) : (
                     matterTasks.map((t) => {
                       const isDone = t.status === "done";
+                      const isEditingTitle = editingTaskId === t.id;
+                      const isEditingWaiting = editingWaitingTaskId === t.id;
                       const personName = t.person_id
                         ? personMap.get(t.person_id) || "相关方"
                         : "相关方";
@@ -214,9 +492,9 @@ export function MatterDrawer({
                       return (
                         <div
                           key={t.id}
-                          className="p-3 rounded-[14px] bg-[#FAF6F0]/75 hover:bg-[#FAF6F0] flex items-center justify-between gap-2 transition-colors"
+                          className="group p-3 rounded-[14px] bg-[#FAF6F0]/75 hover:bg-[#FAF6F0] flex items-center justify-between gap-2 transition-colors"
                         >
-                          <div className="flex items-center gap-3 min-w-0">
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
                             <input
                               type="checkbox"
                               checked={isDone}
@@ -231,39 +509,120 @@ export function MatterDrawer({
                                 }
                                 onToggleDone(t);
                               }}
-                              className="tactile-check"
+                              className="tactile-check shrink-0"
                             />
-                            <div className="min-w-0">
-                              <div
-                                className={`text-[14px] truncate ${
-                                  isDone
-                                    ? "line-through text-[#9A9084]"
-                                    : "text-[#1F1C18]"
-                                }`}
-                              >
-                                {t.title}
-                              </div>
-                              {t.status === "waiting" && (
-                                <div className="text-[11.5px] text-[#E5A24B] mt-0.5 tabular">
-                                  等待 {personName} · 已等 {waitingDays} 天
+                            <div className="min-w-0 flex-1">
+                              {isEditingTitle ? (
+                                <input
+                                  type="text"
+                                  autoFocus
+                                  value={taskTitleDraft}
+                                  onChange={(e) =>
+                                    setTaskTitleDraft(e.target.value)
+                                  }
+                                  onBlur={() => void saveTaskTitle(t)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter") {
+                                      e.preventDefault();
+                                      void saveTaskTitle(t);
+                                    } else if (e.key === "Escape") {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      cancelEditTaskTitle();
+                                    }
+                                  }}
+                                  className="w-full text-[14px] text-[#1F1C18] bg-white border border-[rgba(31,28,24,0.18)] rounded-[8px] px-2 py-0.5 focus:outline-none focus:border-[#1F1C18]"
+                                />
+                              ) : (
+                                <div
+                                  onClick={() => startEditTaskTitle(t)}
+                                  title="点击编辑子任务标题"
+                                  className={`text-[14px] truncate cursor-text rounded-[6px] px-1 -mx-1 py-0.5 hover:bg-white/70 transition-colors ${
+                                    isDone
+                                      ? "line-through text-[#9A9084]"
+                                      : "text-[#1F1C18]"
+                                  }`}
+                                >
+                                  {t.title}
                                 </div>
                               )}
+                              {t.status === "waiting" &&
+                                (isEditingWaiting ? (
+                                  <div className="flex items-center gap-1.5 mt-1">
+                                    <span className="text-[11.5px] text-[#E5A24B] shrink-0">
+                                      等待
+                                    </span>
+                                    <input
+                                      type="text"
+                                      autoFocus
+                                      list="matter-drawer-people-list"
+                                      value={waitingPersonDraft}
+                                      onChange={(e) =>
+                                        setWaitingPersonDraft(e.target.value)
+                                      }
+                                      onBlur={() => void saveWaitingPerson(t)}
+                                      onKeyDown={(e) => {
+                                        if (e.key === "Enter") {
+                                          e.preventDefault();
+                                          void saveWaitingPerson(t);
+                                        } else if (e.key === "Escape") {
+                                          e.preventDefault();
+                                          e.stopPropagation();
+                                          cancelEditWaitingPerson();
+                                        }
+                                      }}
+                                      placeholder="输入等待人姓名，留空清除"
+                                      className="w-[140px] h-[24px] px-2 rounded-[6px] bg-white border border-[#E5A24B]/50 text-[11.5px] text-[#1F1C18] placeholder:text-[#9A9084] focus:outline-none focus:border-[#E5A24B]"
+                                    />
+                                    <button
+                                      type="button"
+                                      onMouseDown={(e) => e.preventDefault()}
+                                      onClick={() => void clearWaitingPerson(t)}
+                                      title="清除等待人并恢复为待办"
+                                      className="inline-flex items-center gap-0.5 px-1.5 h-[24px] rounded-[6px] text-[11px] text-[#9A9084] hover:text-[#D46A43] hover:bg-[#FBEFE9] transition-colors cursor-pointer"
+                                    >
+                                      <X size={11} strokeWidth={1.8} />
+                                      <span>清除</span>
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => startEditWaitingPerson(t)}
+                                    title="点击修改或清除等待人"
+                                    className="inline-flex items-center text-[11.5px] text-[#E5A24B] hover:bg-[#FDF4E6] rounded-[6px] px-1.5 -mx-1.5 py-0.5 mt-0.5 tabular transition-colors cursor-pointer"
+                                  >
+                                    等待 {personName} · 已等 {waitingDays} 天
+                                  </button>
+                                ))}
                             </div>
                           </div>
 
-                          {t.status === "todo" && (
+                          <div className="flex items-center gap-1 shrink-0">
+                            {t.status === "todo" && (
+                              <button
+                                type="button"
+                                onClick={() => onToggleFocus(t)}
+                                className={`shrink-0 px-2.5 py-1 rounded-full text-[11.5px] cursor-pointer transition-colors ${
+                                  t.is_today_focus
+                                    ? "bg-[#EEF3EF] text-[#6B7C6E] font-medium"
+                                    : "bg-white border border-[rgba(31,28,24,0.08)] text-[#635B52] hover:text-[#1F1C18]"
+                                }`}
+                              >
+                                {t.is_today_focus ? "已在今日" : "↑ 置顶今日"}
+                              </button>
+                            )}
                             <button
                               type="button"
-                              onClick={() => onToggleFocus(t)}
-                              className={`shrink-0 px-2.5 py-1 rounded-full text-[11.5px] cursor-pointer transition-colors ${
-                                t.is_today_focus
-                                  ? "bg-[#EEF3EF] text-[#6B7C6E] font-medium"
-                                  : "bg-white border border-[rgba(31,28,24,0.08)] text-[#635B52] hover:text-[#1F1C18]"
-                              }`}
+                              disabled={deletingTaskId === t.id}
+                              onClick={() => void handleDeleteTask(t)}
+                              title="删除子任务"
+                              aria-label="删除子任务"
+                              className="opacity-0 group-hover:opacity-100 focus:opacity-100 w-7 h-7 rounded-full flex items-center justify-center text-[#9A9084] hover:text-[#D46A43] hover:bg-[#FBEFE9] disabled:opacity-40 transition-all cursor-pointer"
                             >
-                              {t.is_today_focus ? "已在今日" : "↑ 置顶今日"}
+                              <Trash2 size={13.5} strokeWidth={1.6} />
                             </button>
-                          )}
+                          </div>
                         </div>
                       );
                     })
