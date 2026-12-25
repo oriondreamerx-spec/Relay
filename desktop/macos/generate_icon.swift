@@ -1,11 +1,18 @@
 import Cocoa
 
-guard CommandLine.arguments.count >= 2 else {
-    fputs("Usage: swift generate_icon.swift <output.iconset>\n", stderr)
+guard CommandLine.arguments.count >= 3 else {
+    fputs("Usage: swift generate_icon.swift <output.iconset> <source_logo.png>\n", stderr)
     exit(1)
 }
 
 let iconsetPath = CommandLine.arguments[1]
+let sourceLogoPath = CommandLine.arguments[2]
+
+guard let sourceImage = NSImage(contentsOfFile: sourceLogoPath) else {
+    fputs("Failed to load source logo image at: \(sourceLogoPath)\n", stderr)
+    exit(1)
+}
+
 let fm = FileManager.default
 try? fm.removeItem(atPath: iconsetPath)
 try fm.createDirectory(atPath: iconsetPath, withIntermediateDirectories: true)
@@ -46,59 +53,53 @@ func renderIcon(pixelSize: Int) -> Data? {
     guard let ctx = NSGraphicsContext.current?.cgContext else { return nil }
     ctx.setAllowsAntialiasing(true)
     ctx.setShouldAntialias(true)
+    ctx.interpolationQuality = .high
 
-    // macOS app icon standard inset (~10% padding around rounded tile)
+    // macOS app icon standard inset (~9.8% padding around squircle tile)
     let inset = s * 0.098
     let tileRect = NSRect(x: inset, y: inset, width: s - inset * 2, height: s - inset * 2)
     let tileRadius = tileRect.width * 0.225
 
     // Subtle elevation shadow for Dock clarity
     ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -s * 0.014), blur: s * 0.028, color: NSColor(white: 0, alpha: 0.35).cgColor)
+    ctx.setShadow(
+        offset: CGSize(width: 0, height: -s * 0.014),
+        blur: s * 0.028,
+        color: NSColor(srgbRed: 0.12, green: 0.10, blue: 0.08, alpha: 0.26).cgColor
+    )
     let bgPath = NSBezierPath(roundedRect: tileRect, xRadius: tileRadius, yRadius: tileRadius)
-    NSColor(srgbRed: 0x11 / 255.0, green: 0x12 / 255.0, blue: 0x14 / 255.0, alpha: 1.0).setFill()
+    // Warm Ivory (#FAF6F0) canvas matching Dawn Brand Sheet
+    NSColor(srgbRed: 0xfa / 255.0, green: 0xf6 / 255.0, blue: 0xf0 / 255.0, alpha: 1.0).setFill()
     bgPath.fill()
     ctx.restoreGState()
 
-    // Crisp 1px-equivalent outer border for dark-mode Dock separation
-    let borderPath = NSBezierPath(roundedRect: tileRect.insetBy(dx: max(0.5, s * 0.004), dy: max(0.5, s * 0.004)), xRadius: tileRadius, yRadius: tileRadius)
-    borderPath.lineWidth = max(1.0, s * 0.008)
-    NSColor(srgbRed: 0x2c / 255.0, green: 0x30 / 255.0, blue: 0x38 / 255.0, alpha: 1.0).setStroke()
+    // Crisp warm hairline border for light/dark Dock separation
+    let borderPath = NSBezierPath(
+        roundedRect: tileRect.insetBy(dx: max(0.5, s * 0.003), dy: max(0.5, s * 0.003)),
+        xRadius: tileRadius,
+        yRadius: tileRadius
+    )
+    borderPath.lineWidth = max(0.8, s * 0.006)
+    NSColor(srgbRed: 0x1f / 255.0, green: 0x1c / 255.0, blue: 0x18 / 255.0, alpha: 0.09).setStroke()
     borderPath.stroke()
 
-    // Relay geometric workbench grid mark (matching public/icon-512.svg)
-    let scale = tileRect.width / 512.0
-    let ox = tileRect.minX
-    let oy = tileRect.minY
-
-    let strokeWidth = max(1.2, 28.0 * scale)
-    let glyphColor = NSColor(srgbRed: 0xec / 255.0, green: 0xee / 255.0, blue: 0xf2 / 255.0, alpha: 1.0)
-    glyphColor.setStroke()
-
-    // Outer frame: (116, 116, 280, 280), rx=48
-    let frameRect = NSRect(
-        x: ox + 116.0 * scale,
-        y: oy + (512.0 - 116.0 - 280.0) * scale,
-        width: 280.0 * scale,
-        height: 280.0 * scale
+    // Clip to squircle and draw luminous Dawn logo centered
+    ctx.saveGState()
+    bgPath.addClip()
+    let logoSize = tileRect.width * 0.72
+    let logoRect = NSRect(
+        x: tileRect.midX - logoSize / 2.0,
+        y: tileRect.midY - logoSize / 2.0,
+        width: logoSize,
+        height: logoSize
     )
-    let framePath = NSBezierPath(roundedRect: frameRect, xRadius: 48.0 * scale, yRadius: 48.0 * scale)
-    framePath.lineWidth = strokeWidth
-    framePath.stroke()
-
-    // Horizontal line: y = 224 from top -> 512 - 224 = 288 from bottom
-    let hLine = NSBezierPath()
-    hLine.move(to: NSPoint(x: ox + 116.0 * scale, y: oy + (512.0 - 224.0) * scale))
-    hLine.line(to: NSPoint(x: ox + 396.0 * scale, y: oy + (512.0 - 224.0) * scale))
-    hLine.lineWidth = strokeWidth
-    hLine.stroke()
-
-    // Vertical line: x = 224, from y=224 down to y=396 (from bottom: 288 down to 116)
-    let vLine = NSBezierPath()
-    vLine.move(to: NSPoint(x: ox + 224.0 * scale, y: oy + (512.0 - 224.0) * scale))
-    vLine.line(to: NSPoint(x: ox + 224.0 * scale, y: oy + (512.0 - 396.0) * scale))
-    vLine.lineWidth = strokeWidth
-    vLine.stroke()
+    sourceImage.draw(
+        in: logoRect,
+        from: NSRect(origin: .zero, size: sourceImage.size),
+        operation: .sourceOver,
+        fraction: 1.0
+    )
+    ctx.restoreGState()
 
     return rep.representation(using: .png, properties: [:])
 }

@@ -3,10 +3,10 @@ import WebKit
 
 private enum RelayConfig {
     static let defaultURLString = "https://relay-two-alpha.vercel.app"
-    static let bundleName = "Relay"
-    static let windowAutosaveName = "RelayMainWindow"
-    static let darkBackground = NSColor(srgbRed: 0x11 / 255.0, green: 0x12 / 255.0, blue: 0x14 / 255.0, alpha: 1.0)
-    static let lightBackground = NSColor(srgbRed: 0xf7 / 255.0, green: 0xf6 / 255.0, blue: 0xf2 / 255.0, alpha: 1.0)
+    static let bundleName = "Dawn"
+    static let windowAutosaveName = "DawnMainWindow"
+    static let darkBackground = NSColor(srgbRed: 0x1a / 255.0, green: 0x17 / 255.0, blue: 0x14 / 255.0, alpha: 1.0)
+    static let lightBackground = NSColor(srgbRed: 0xfa / 255.0, green: 0xf6 / 255.0, blue: 0xf0 / 255.0, alpha: 1.0)
 
     static var startURL: URL {
         if let raw = ProcessInfo.processInfo.environment["RELAY_URL"],
@@ -63,8 +63,8 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         window.title = RelayConfig.bundleName
         window.minSize = NSSize(width: 860, height: 580)
         window.titlebarAppearsTransparent = true
-        window.backgroundColor = RelayConfig.darkBackground
-        window.appearance = NSAppearance(named: .darkAqua)
+        window.backgroundColor = RelayConfig.lightBackground
+        window.appearance = NSAppearance(named: .aqua)
         window.isReleasedWhenClosed = false
         window.delegate = self
 
@@ -188,14 +188,14 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem.button {
             button.image = makeStatusBarIcon()
-            button.toolTip = "Relay 工作台（左键显示/隐藏，右键菜单）"
+            button.toolTip = "Dawn 晨光工作台（左键显示/隐藏，右键菜单）"
             button.target = self
             button.action = #selector(statusItemClicked(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
 
         statusMenu = NSMenu()
-        let toggleItem = NSMenuItem(title: "显示 / 隐藏 Relay", action: #selector(toggleMainWindow), keyEquivalent: "")
+        let toggleItem = NSMenuItem(title: "显示 / 隐藏 Dawn", action: #selector(toggleMainWindow), keyEquivalent: "")
         toggleItem.target = self
         statusMenu.addItem(toggleItem)
 
@@ -209,7 +209,7 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
 
         statusMenu.addItem(.separator())
 
-        let quitItem = NSMenuItem(title: "退出 Relay", action: #selector(quitApp), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: "退出 Dawn", action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
         statusMenu.addItem(quitItem)
     }
@@ -233,24 +233,27 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         let image = NSImage(size: size, flipped: false) { _ in
             NSColor.black.setStroke()
 
-            // Outer rounded frame matching Relay's workbench grid mark
-            let outer = NSBezierPath(roundedRect: NSRect(x: 2.25, y: 2.25, width: 13.5, height: 13.5), xRadius: 3.0, yRadius: 3.0)
-            outer.lineWidth = 1.6
-            outer.stroke()
+            // Minimal Dawn horizon + rising sun arc
+            let horizon = NSBezierPath()
+            horizon.move(to: NSPoint(x: 2.2, y: 5.2))
+            horizon.line(to: NSPoint(x: 15.8, y: 5.2))
+            horizon.lineWidth = 1.6
+            horizon.lineCapStyle = .round
+            horizon.stroke()
 
-            // Horizontal divider (flipped=false, so y is from bottom)
-            let hLine = NSBezierPath()
-            hLine.move(to: NSPoint(x: 2.25, y: 10.5))
-            hLine.line(to: NSPoint(x: 15.75, y: 10.5))
-            hLine.lineWidth = 1.5
-            hLine.stroke()
+            let sunArc = NSBezierPath()
+            sunArc.appendArc(withCenter: NSPoint(x: 9.0, y: 5.2), radius: 4.5, startAngle: 0, endAngle: 180, clockwise: false)
+            sunArc.lineWidth = 1.6
+            sunArc.lineCapStyle = .round
+            sunArc.stroke()
 
-            // Vertical divider in lower section
-            let vLine = NSBezierPath()
-            vLine.move(to: NSPoint(x: 7.5, y: 10.5))
-            vLine.line(to: NSPoint(x: 7.5, y: 2.25))
-            vLine.lineWidth = 1.5
-            vLine.stroke()
+            // Top morning ray
+            let ray = NSBezierPath()
+            ray.move(to: NSPoint(x: 9.0, y: 12.2))
+            ray.line(to: NSPoint(x: 9.0, y: 14.8))
+            ray.lineWidth = 1.6
+            ray.lineCapStyle = .round
+            ray.stroke()
 
             return true
         }
@@ -267,14 +270,14 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         let appMenuItem = NSMenuItem()
         mainMenu.addItem(appMenuItem)
         let appMenu = NSMenu(title: RelayConfig.bundleName)
-        appMenu.addItem(withTitle: "关于 Relay", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(withTitle: "关于 Dawn", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "隐藏 Relay", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: "隐藏 Dawn", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         let hideOthers = appMenu.addItem(withTitle: "隐藏其他", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
         hideOthers.keyEquivalentModifierMask = [.command, .option]
         appMenu.addItem(withTitle: "全部显示", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
-        let quitMenuItem = NSMenuItem(title: "退出 Relay", action: #selector(quitApp), keyEquivalent: "q")
+        let quitMenuItem = NSMenuItem(title: "退出 Dawn", action: #selector(quitApp), keyEquivalent: "q")
         quitMenuItem.target = self
         appMenu.addItem(quitMenuItem)
         appMenuItem.submenu = appMenu
@@ -497,7 +500,7 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         </head>
         <body>
           <div class="card">
-            <h1>暂时无法连接到 Relay</h1>
+            <h1>暂时无法连接到 Dawn</h1>
             <p>\(escaped)</p>
             <button onclick="window.location.href='\(RelayConfig.startURL.absoluteString)'">重新连接</button>
           </div>

@@ -2,17 +2,19 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 BUILD_DIR="$SCRIPT_DIR/build"
-APP_NAME="Relay.app"
+APP_NAME="Dawn.app"
 APP_BUNDLE="$BUILD_DIR/$APP_NAME"
 INSTALL_PATH="/Applications/$APP_NAME"
-ICONSET_DIR="$BUILD_DIR/Relay.iconset"
+ICONSET_DIR="$BUILD_DIR/Dawn.iconset"
+LOGO_SRC="$PROJECT_ROOT/public/icons/dawn-logo-luminous.png"
 
 mkdir -p "$BUILD_DIR"
 rm -rf "$APP_BUNDLE" "$ICONSET_DIR"
 
-echo "1/4 Generating Relay app icon..."
-swift "$SCRIPT_DIR/generate_icon.swift" "$ICONSET_DIR"
+echo "1/4 Generating Dawn app icon..."
+swift "$SCRIPT_DIR/generate_icon.swift" "$ICONSET_DIR" "$LOGO_SRC"
 iconutil -c icns "$ICONSET_DIR" -o "$BUILD_DIR/AppIcon.icns"
 
 echo "2/4 Compiling native macOS binary (Swift + WebKit)..."
@@ -21,9 +23,9 @@ swiftc -O \
   -framework Cocoa \
   -framework WebKit \
   "$SCRIPT_DIR/RelayApp.swift" \
-  -o "$APP_BUNDLE/Contents/MacOS/Relay"
+  -o "$APP_BUNDLE/Contents/MacOS/Dawn"
 
-echo "3/4 Assembling Relay.app bundle..."
+echo "3/4 Assembling Dawn.app bundle..."
 cp "$SCRIPT_DIR/Info.plist" "$APP_BUNDLE/Contents/Info.plist"
 cp "$BUILD_DIR/AppIcon.icns" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 codesign --force --deep --sign - "$APP_BUNDLE" >/dev/null 2>&1 || true
