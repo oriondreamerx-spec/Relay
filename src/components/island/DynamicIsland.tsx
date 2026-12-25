@@ -213,6 +213,8 @@ export function DynamicIsland({
 }: DynamicIslandProps) {
   // Dimension 1: Island visual form
   const [mode, setMode] = useState<IslandMode>("idle");
+  // True when user clicks/opens the island while a task is already processing (enters continuous rapid-fire mode)
+  const [continuousMode, setContinuousMode] = useState(false);
   const [tickerIdx, setTickerIdx] = useState(0);
   const [input, setInput] = useState("");
   const [inlineHint, setInlineHint] = useState<string | null>(null);
@@ -342,8 +344,18 @@ export function DynamicIsland({
     stopSpeechRecognition();
     setInlineHint(null);
     setUndoExpanded(false);
+    setContinuousMode(false);
     setMode("idle");
   }, [stopSpeechRecognition]);
+
+  const openExpanded = useCallback(
+    (continuous = false) => {
+      stopSpeechRecognition();
+      setContinuousMode(continuous);
+      setMode("expanded");
+    },
+    [stopSpeechRecognition]
+  );
 
   const fillInputAndFocus = useCallback((nextValue: string) => {
     setInput(nextValue);
@@ -358,7 +370,7 @@ export function DynamicIsland({
 
   // Enqueue command immediately without blocking input
   const enqueueCommand = useCallback(
-    (rawText: string, options?: { keepExpanded?: boolean }) => {
+    (rawText: string, options?: { fromComposer?: boolean; keepExpanded?: boolean }) => {
       const text = rawText.trim();
       if (!text) return;
 
@@ -378,11 +390,17 @@ export function DynamicIsland({
         return [...base, { localId, rawInput: text, status: "queued" }];
       });
 
-      if (options?.keepExpanded) {
+      if (options?.fromComposer) {
         setInput("");
-        requestAnimationFrame(() => {
-          textareaRef.current?.focus();
-        });
+        if (options.keepExpanded) {
+          requestAnimationFrame(() => {
+            textareaRef.current?.focus();
+          });
+        } else {
+          // Single-item default: immediately collapse into the animated rainbow-border thinking pill
+          setInlineHint(null);
+          setMode("idle");
+        }
       }
     },
     []
@@ -633,11 +651,11 @@ export function DynamicIsland({
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        setMode((prev) => {
-          if (prev === "expanded") return "idle";
-          stopSpeechRecognition();
-          return "expanded";
-        });
+        if (mode === "expanded") {
+          collapseToIdle();
+        } else {
+          openExpanded(isQueueBusy);
+        }
         return;
       }
       if (e.key === "Escape" && mode !== "idle") {
@@ -646,7 +664,7 @@ export function DynamicIsland({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [mode, collapseToIdle, stopSpeechRecognition]);
+  }, [mode, isQueueBusy, collapseToIdle, openExpanded]);
 
   // Click blank area outside island to collapse expanded mode (draft text is preserved)
   useEffect(() => {
@@ -1299,7 +1317,7 @@ export function DynamicIsland({
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 transition={{ duration: 0.14 }}
-                onClick={() => setMode("expanded")}
+                onClick={() => openExpanded(false)}
                 className="h-[48px] px-4 flex items-center justify-between gap-3 cursor-pointer select-none"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -1356,8 +1374,8 @@ export function DynamicIsland({
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.15 }}
-                onClick={() => setMode("expanded")}
-                title="点击继续输入，后台串行调度不中断"
+                onClick={() => openExpanded(true)}
+                title="点击展开连续输入，后台串行调度不中断"
                 className="di-thinking-ring h-[48px] cursor-pointer select-none"
               >
                 <div className="di-thinking-inner px-4 flex items-center justify-between gap-2.5">
@@ -1545,17 +1563,27 @@ export function DynamicIsland({
                     onKeyDown={(e) => {
                       if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
                         e.preventDefault();
-                        enqueueCommand(input, { keepExpanded: true });
+                        enqueueCommand(input, {
+                          fromComposer: true,
+                          keepExpanded: continuousMode,
+                        });
                       } else if (
                         e.key === "Enter" &&
                         !e.shiftKey &&
                         !e.nativeEvent.isComposing
                       ) {
                         e.preventDefault();
-                        enqueueCommand(input, { keepExpanded: true });
+                        enqueueCommand(input, {
+                          fromComposer: true,
+                          keepExpanded: continuousMode,
+                        });
                       }
                     }}
-                    placeholder="随便说一句进展、粘贴微信或记个新日程（支持连发，⌘↵ 或回车入队）..."
+                    placeholder={
+                      continuousMode
+                        ? "后台处理中，可继续连发多条（⌘↵ 或回车入队，Esc 收起）..."
+                        : "随便说一句进展、粘贴微信或记个新日程（⌘↵ 或回车调度）..."
+                    }
                     className="flex-1 bg-transparent text-[13.5px] leading-snug text-white placeholder:text-white/40 focus:outline-none resize-none max-h-[104px] py-0.5"
                   />
                   <button
@@ -1581,7 +1609,12 @@ export function DynamicIsland({
                   <button
                     type="button"
                     disabled={!input.trim()}
-                    onClick={() => enqueueCommand(input, { keepExpanded: true })}
+                    onClick={() =>
+                      enqueueCommand(input, {
+                        fromComposer: true,
+                        keepExpanded: continuousMode,
+                      })
+                    }
                     className="px-3 py-1 rounded-full text-[12px] font-medium bg-white text-[#1A1714] hover:bg-white/90 disabled:opacity-40 shrink-0 cursor-pointer transition-opacity"
                   >
                     Helium 调度 ↵
