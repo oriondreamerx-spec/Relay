@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { History, LogOut, RefreshCw, WifiOff } from "lucide-react";
+import { History, Keyboard, LogOut, RefreshCw, WifiOff } from "lucide-react";
 import type {
   StreamApiResponse,
   Task,
@@ -28,6 +28,13 @@ import { PeopleView } from "@/components/views/PeopleView";
 import { MatterDrawer } from "@/components/modals/MatterDrawer";
 import { ReviewModal } from "@/components/modals/ReviewModal";
 import { EventHistoryDrawer } from "@/components/modals/EventHistoryDrawer";
+import { ShortcutSettingsModal } from "@/components/modals/ShortcutSettingsModal";
+import {
+  DEFAULT_SHORTCUT_SETTINGS,
+  loadShortcutSettings,
+  saveShortcutSettings,
+  type ShortcutSettings,
+} from "@/lib/shortcuts";
 import {
   DynamicIsland,
   type DynamicIslandContext,
@@ -74,6 +81,19 @@ export function RelayWorkbench() {
   const [streamEventCount, setStreamEventCount] = useState<number>(0);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [shortcutSettings, setShortcutSettings] = useState<ShortcutSettings>(
+    DEFAULT_SHORTCUT_SETTINGS
+  );
+
+  useEffect(() => {
+    setShortcutSettings(loadShortcutSettings());
+  }, []);
+
+  const handleShortcutSettingsChange = useCallback((next: ShortcutSettings) => {
+    setShortcutSettings(next);
+    saveShortcutSettings(next);
+  }, []);
 
   // Dynamic Island external triggers
   const [pingRequest, setPingRequest] = useState<PingIslandRequest | null>(null);
@@ -641,7 +661,15 @@ export function RelayWorkbench() {
                 <span>周报沉淀</span>
               </button>
 
-              {/* 操作日志 & 锁定退出 */}
+              {/* 快捷设置、操作日志 & 锁定退出 */}
+              <button
+                type="button"
+                onClick={() => setShortcutsOpen(true)}
+                title="快捷设置（长按语音等）"
+                className="w-[34px] h-[34px] rounded-full bg-white/80 hover:bg-white border border-[rgba(31,28,24,0.07)] text-[#635B52] hover:text-[#1F1C18] flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <Keyboard size={14} strokeWidth={1.6} />
+              </button>
               <button
                 type="button"
                 onClick={() => setHistoryOpen(true)}
@@ -750,6 +778,8 @@ export function RelayWorkbench() {
           waitingCount={waitingCount}
           nextScheduledLabel={nextScheduledLabel}
           isOffline={isOffline}
+          shortcutSettings={shortcutSettings}
+          suspendVoiceShortcut={shortcutsOpen}
           pingRequest={pingRequest}
           externalResult={externalResult}
           onStreamSuccess={handleStreamSuccess}
@@ -790,6 +820,14 @@ export function RelayWorkbench() {
           timezone={data.timezone}
           onClose={() => setHistoryOpen(false)}
           onUndoEvent={handleUndoEvent}
+        />
+
+        {/* Shortcut Settings Modal */}
+        <ShortcutSettingsModal
+          open={shortcutsOpen}
+          settings={shortcutSettings}
+          onChange={handleShortcutSettingsChange}
+          onClose={() => setShortcutsOpen(false)}
         />
       </div>
 

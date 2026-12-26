@@ -16,6 +16,12 @@ import {
 } from "lucide-react";
 import type { ClarificationOption, StreamApiResponse, Task } from "@/types/relay";
 import { isSameDayInTimezone } from "@/lib/date";
+import {
+  getVoiceKeyOption,
+  hasConflictingModifier,
+  matchesVoiceShortcutKey,
+  type ShortcutSettings,
+} from "@/lib/shortcuts";
 
 export type IslandMode = "idle" | "expanded" | "listening" | "ping" | "undo";
 
@@ -69,6 +75,8 @@ interface DynamicIslandProps {
   waitingCount: number;
   nextScheduledLabel: string | null;
   isOffline: boolean;
+  shortcutSettings: ShortcutSettings;
+  suspendVoiceShortcut?: boolean;
   pingRequest: PingIslandRequest | null;
   externalResult: ExternalIslandResult | null;
   onStreamSuccess: (res: StreamApiResponse) => Promise<void>;
@@ -204,6 +212,8 @@ export function DynamicIsland({
   waitingCount,
   nextScheduledLabel,
   isOffline,
+  shortcutSettings,
+  suspendVoiceShortcut = false,
   pingRequest,
   externalResult,
   onStreamSuccess,
@@ -242,11 +252,21 @@ export function DynamicIsland({
   const [undoSeconds, setUndoSeconds] = useState(10);
   const [undoExpanded, setUndoExpanded] = useState(false);
 
-  // Voice state (Web Speech API + macOS native SFSpeechRecognizer bridge)
+  // Voice state (Web Speech API + macOS native SFSpeechRecognizer bridge + Push-to-Talk)
   const [voiceText, setVoiceText] = useState("");
+  const [isPushToTalk, setIsPushToTalk] = useState(false);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const nativeSpeechActiveRef = useRef(false);
   const voiceTranscriptRef = useRef("");
+  const isPushToTalkRef = useRef(false);
+  const pttStateRef = useRef<"idle" | "arming" | "recording" | "cancelled">("idle");
+  const pttHoldTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pttStopFallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const releaseActionRef = useRef(shortcutSettings.releaseAction);
+
+  useEffect(() => {
+    releaseActionRef.current = shortcutSettings.releaseAction;
+  }, [shortcutSettings.releaseAction]);
 
   // Thinking phase ticker
   const [thinkingIdx, setThinkingIdx] = useState(0);
@@ -301,7 +321,32 @@ export function DynamicIsland({
     return wk?.messageHandlers?.dawnSpeech ?? null;
   };
 
+  const getNativeSpeechVersion = () => {
+    if (typeof window === "undefined") return 1;
+    return (
+      (window as unknown as { __dawnNativeSpeechVersion?: number })
+        .__dawnNativeSpeechVersion ?? 1
+    );
+  };
+
+  const clearPttTimers = useCallback(() => {
+    if (pttHoldTimerRef.current) {
+      clearTimeout(pttHoldTimerRef.current);
+      pttHoldTimerRef.current = null;
+    }
+    if (pttStopFallbackTimerRef.current) {
+      clearTimeout(pttStopFallbackTimerRef.current);
+      pttStopFallbackTimerRef.current = null;
+    }
+  }, []);
+
   const stopSpeechRecognition = useCallback(() => {
+    clearPttTimers();
+    isPushToTalkRef.current = false;
+    setIsPushToTalk(false);
+    if (pttStateRef.current === "recording" || pttStateRef.current === "arming") {
+      pttStateRef.current = "idle";
+    }
     if (nativeSpeechActiveRef.current) {
       nativeSpeechActiveRef.current = false;
       try {
@@ -321,7 +366,7 @@ export function DynamicIsland({
       }
       recognitionRef.current = null;
     }
-  }, []);
+  }, [clearPttTimers]);
 
   const showInlineHint = useCallback((msg: string) => {
     setInlineHint(msg);
@@ -680,6 +725,31 @@ export function DynamicIsland({
     return () => document.removeEventListener("pointerdown", onPointerDown);
   }, [mode, collapseToIdle]);
 
+  const handleSpokenResult = useCallback(
+    (rawSpoken: string) => {
+      const spoken = rawSpoken.trim();
+      const wasPtt = isPushToTalkRef.current;
+      isPushToTalkRef.current = false;
+      setIsPushToTalk(false);
+      pttStateRef.current = "idle";
+      clearPttTimers();
+
+      if (!spoken) {
+        setMode((curr) => (curr === "listening" ? "idle" : curr));
+        return;
+      }
+
+      if (wasPtt && releaseActionRef.current === "fill") {
+        setMode("expanded");
+        fillInputAndFocus(spoken);
+      } else {
+        enqueueCommand(spoken);
+        setMode((curr) => (curr === "listening" ? "idle" : curr));
+      }
+    },
+    [clearPttTimers, enqueueCommand, fillInputAndFocus]
+  );
+
   // Register macOS native speech bridge callback (window.__dawnNativeSpeech)
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -696,14 +766,15 @@ export function DynamicIsland({
         const txt = (ev.text ?? voiceTranscriptRef.current).trim();
         voiceTranscriptRef.current = "";
         setVoiceText("");
-        if (txt) {
-          enqueueCommand(txt);
-        }
-        setMode((curr) => (curr === "listening" ? "idle" : curr));
+        handleSpokenResult(txt);
       } else if (ev.type === "error") {
         nativeSpeechActiveRef.current = false;
         voiceTranscriptRef.current = "";
         setVoiceText("");
+        isPushToTalkRef.current = false;
+        setIsPushToTalk(false);
+        pttStateRef.current = "idle";
+        clearPttTimers();
         setMode("expanded");
         showInlineHint(ev.message || "语音识别不可用，请检查系统麦克风与语音识别权限");
       } else if (ev.type === "end") {
@@ -711,16 +782,13 @@ export function DynamicIsland({
         const spoken = voiceTranscriptRef.current.trim();
         voiceTranscriptRef.current = "";
         setVoiceText("");
-        if (spoken) {
-          enqueueCommand(spoken);
-        }
-        setMode((curr) => (curr === "listening" ? "idle" : curr));
+        handleSpokenResult(spoken);
       }
     };
     return () => {
       delete win.__dawnNativeSpeech;
     };
-  }, [enqueueCommand, showInlineHint]);
+  }, [clearPttTimers, handleSpokenResult, showInlineHint]);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -906,98 +974,297 @@ export function DynamicIsland({
   }, [pingRequest, fetchPingDraft, stopSpeechRecognition]);
 
   // Voice capture: prefers macOS native SFSpeechRecognizer in Dawn.app, falls back to Web Speech API
-  const startVoiceCapture = useCallback(() => {
-    if (typeof window === "undefined") return;
+  const startVoiceCapture = useCallback(
+    (opts?: { pushToTalk?: boolean }) => {
+      if (typeof window === "undefined") return;
 
-    stopSpeechRecognition();
-    voiceTranscriptRef.current = "";
-    setVoiceText("");
+      const ptt = Boolean(opts?.pushToTalk);
+      stopSpeechRecognition();
+      voiceTranscriptRef.current = "";
+      setVoiceText("");
+      isPushToTalkRef.current = ptt;
+      setIsPushToTalk(ptt);
+      if (ptt) {
+        pttStateRef.current = "recording";
+      }
 
-    // Path A: Native macOS Dawn.app SFSpeechRecognizer bridge
-    const nativeHandler = getNativeSpeechHandler();
-    if (nativeHandler) {
-      nativeSpeechActiveRef.current = true;
-      setMode("listening");
-      try {
-        nativeHandler.postMessage("start");
-      } catch {
-        nativeSpeechActiveRef.current = false;
+      // Path A: Native macOS Dawn.app SFSpeechRecognizer bridge
+      const nativeHandler = getNativeSpeechHandler();
+      if (nativeHandler) {
+        nativeSpeechActiveRef.current = true;
+        setMode("listening");
+        try {
+          const action =
+            ptt && getNativeSpeechVersion() >= 2 ? "start_ptt" : "start";
+          nativeHandler.postMessage(action);
+        } catch {
+          nativeSpeechActiveRef.current = false;
+          isPushToTalkRef.current = false;
+          setIsPushToTalk(false);
+          pttStateRef.current = "idle";
+          setMode("expanded");
+          showInlineHint("无法启动原生语音识别，已切换至文字输入");
+        }
+        return;
+      }
+
+      // Path B: Browser Web Speech API
+      const win = window as unknown as {
+        SpeechRecognition?: new () => SpeechRecognitionLike;
+        webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+      };
+      const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
+
+      if (!SpeechRec) {
+        isPushToTalkRef.current = false;
+        setIsPushToTalk(false);
+        pttStateRef.current = "idle";
         setMode("expanded");
-        showInlineHint("无法启动原生语音识别，已切换至文字输入");
+        showInlineHint("当前浏览器暂不支持语音识别，请直接输入或使用系统听写");
+        return;
+      }
+
+      setMode("listening");
+
+      try {
+        const rec = new SpeechRec();
+        rec.lang = "zh-CN";
+        rec.continuous = ptt;
+        rec.interimResults = true;
+
+        rec.onresult = (event) => {
+          let finalStr = "";
+          let interimStr = "";
+          for (let i = 0; i < event.results.length; i++) {
+            const item = event.results[i];
+            if (item.isFinal) finalStr += item[0].transcript;
+            else interimStr += item[0].transcript;
+          }
+          const combined = (finalStr + interimStr).trim();
+          voiceTranscriptRef.current = combined;
+          setVoiceText(combined);
+        };
+
+        rec.onerror = (e) => {
+          const wasPtt = isPushToTalkRef.current;
+          stopSpeechRecognition();
+          const code = e.error || "";
+          if (code === "not-allowed" || code === "service-not-allowed") {
+            setMode("expanded");
+            showInlineHint("未获得麦克风或语音识别权限，请在系统设置中允许");
+          } else if (code === "no-speech") {
+            setMode("idle");
+            if (!wasPtt) {
+              onNotify("未检测到语音输入");
+            }
+          } else if (code === "network") {
+            setMode("expanded");
+            showInlineHint("语音识别服务网络异常，请改用文字输入");
+          } else if (code !== "aborted") {
+            setMode("expanded");
+            showInlineHint("当前环境暂不支持网页语音，请使用文字或系统听写");
+          }
+        };
+
+        rec.onend = () => {
+          recognitionRef.current = null;
+          const spoken = voiceTranscriptRef.current.trim();
+          voiceTranscriptRef.current = "";
+          setVoiceText("");
+          handleSpokenResult(spoken);
+        };
+
+        recognitionRef.current = rec;
+        rec.start();
+      } catch {
+        isPushToTalkRef.current = false;
+        setIsPushToTalk(false);
+        pttStateRef.current = "idle";
+        setMode("expanded");
+        showInlineHint("无法启动语音聆听，请直接输入文字");
+      }
+    },
+    [handleSpokenResult, onNotify, showInlineHint, stopSpeechRecognition]
+  );
+
+  const finishPushToTalk = useCallback(() => {
+    if (pttStateRef.current !== "recording") return;
+    pttStateRef.current = "idle";
+    if (pttHoldTimerRef.current) {
+      clearTimeout(pttHoldTimerRef.current);
+      pttHoldTimerRef.current = null;
+    }
+
+    // Path A: Native macOS bridge
+    if (nativeSpeechActiveRef.current) {
+      if (getNativeSpeechVersion() >= 2) {
+        try {
+          getNativeSpeechHandler()?.postMessage("finish");
+        } catch {
+          const spoken = voiceTranscriptRef.current.trim();
+          voiceTranscriptRef.current = "";
+          stopSpeechRecognition();
+          setVoiceText("");
+          handleSpokenResult(spoken);
+          return;
+        }
+        // Safety fallback if native final event doesn't arrive within 900ms
+        pttStopFallbackTimerRef.current = setTimeout(() => {
+          if (!nativeSpeechActiveRef.current) return;
+          const spoken = voiceTranscriptRef.current.trim();
+          voiceTranscriptRef.current = "";
+          stopSpeechRecognition();
+          setVoiceText("");
+          handleSpokenResult(spoken);
+        }, 900);
+      } else {
+        const spoken = voiceTranscriptRef.current.trim();
+        voiceTranscriptRef.current = "";
+        stopSpeechRecognition();
+        setVoiceText("");
+        handleSpokenResult(spoken);
       }
       return;
     }
 
     // Path B: Browser Web Speech API
-    const win = window as unknown as {
-      SpeechRecognition?: new () => SpeechRecognitionLike;
-      webkitSpeechRecognition?: new () => SpeechRecognitionLike;
-    };
-    const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
-
-    if (!SpeechRec) {
-      setMode("expanded");
-      showInlineHint("当前浏览器暂不支持语音识别，请直接输入或使用系统听写");
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        const spoken = voiceTranscriptRef.current.trim();
+        voiceTranscriptRef.current = "";
+        stopSpeechRecognition();
+        setVoiceText("");
+        handleSpokenResult(spoken);
+        return;
+      }
+      // Safety fallback if browser onend doesn't fire within 900ms
+      pttStopFallbackTimerRef.current = setTimeout(() => {
+        if (!recognitionRef.current) return;
+        const spoken = voiceTranscriptRef.current.trim();
+        voiceTranscriptRef.current = "";
+        stopSpeechRecognition();
+        setVoiceText("");
+        handleSpokenResult(spoken);
+      }, 900);
       return;
     }
 
-    setMode("listening");
+    const spoken = voiceTranscriptRef.current.trim();
+    voiceTranscriptRef.current = "";
+    setVoiceText("");
+    handleSpokenResult(spoken);
+  }, [handleSpokenResult, stopSpeechRecognition]);
 
-    try {
-      const rec = new SpeechRec();
-      rec.lang = "zh-CN";
-      rec.continuous = false;
-      rec.interimResults = true;
+  // Global Push-to-Talk hold listener (e.g. Hold Command -> record, Release -> send)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
 
-      rec.onresult = (event) => {
-        let finalStr = "";
-        let interimStr = "";
-        for (let i = 0; i < event.results.length; i++) {
-          const item = event.results[i];
-          if (item.isFinal) finalStr += item[0].transcript;
-          else interimStr += item[0].transcript;
-        }
-        const combined = (finalStr + interimStr).trim();
-        voiceTranscriptRef.current = combined;
-        setVoiceText(combined);
+    const cancelArming = () => {
+      if (pttHoldTimerRef.current) {
+        clearTimeout(pttHoldTimerRef.current);
+        pttHoldTimerRef.current = null;
+      }
+      if (pttStateRef.current === "arming") {
+        pttStateRef.current = "cancelled";
+      }
+    };
+
+    const win = window as unknown as { __dawnCancelHold?: () => void };
+    win.__dawnCancelHold = cancelArming;
+
+    if (!shortcutSettings.voiceEnabled || suspendVoiceShortcut) {
+      if (pttStateRef.current === "arming") {
+        cancelArming();
+        pttStateRef.current = "idle";
+      }
+      return () => {
+        delete win.__dawnCancelHold;
       };
-
-      rec.onerror = (e) => {
-        stopSpeechRecognition();
-        const code = e.error || "";
-        if (code === "not-allowed" || code === "service-not-allowed") {
-          setMode("expanded");
-          showInlineHint("未获得麦克风或语音识别权限，请在系统设置中允许");
-        } else if (code === "no-speech") {
-          setMode("idle");
-          onNotify("未检测到语音输入");
-        } else if (code === "network") {
-          setMode("expanded");
-          showInlineHint("语音识别服务网络异常，请改用文字输入");
-        } else if (code !== "aborted") {
-          setMode("expanded");
-          showInlineHint("当前环境暂不支持网页语音，请使用文字或系统听写");
-        }
-      };
-
-      rec.onend = () => {
-        recognitionRef.current = null;
-        const spoken = voiceTranscriptRef.current.trim();
-        voiceTranscriptRef.current = "";
-        setVoiceText("");
-        if (spoken) {
-          enqueueCommand(spoken);
-        }
-        setMode((curr) => (curr === "listening" ? "idle" : curr));
-      };
-
-      recognitionRef.current = rec;
-      rec.start();
-    } catch {
-      setMode("expanded");
-      showInlineHint("无法启动语音聆听，请直接输入文字");
     }
-  }, [enqueueCommand, onNotify, showInlineHint, stopSpeechRecognition]);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (pttStateRef.current === "arming") {
+          cancelArming();
+          pttStateRef.current = "idle";
+        }
+        return;
+      }
+
+      const isTrigger = matchesVoiceShortcutKey(e, shortcutSettings.voiceKey);
+      if (isTrigger) {
+        if (e.repeat) return;
+        if (hasConflictingModifier(e, shortcutSettings.voiceKey)) return;
+        if (pttStateRef.current === "recording" || mode === "listening") return;
+
+        if (pttHoldTimerRef.current) clearTimeout(pttHoldTimerRef.current);
+        pttStateRef.current = "arming";
+        pttHoldTimerRef.current = setTimeout(() => {
+          pttHoldTimerRef.current = null;
+          if (pttStateRef.current !== "arming") return;
+          startVoiceCapture({ pushToTalk: true });
+        }, shortcutSettings.holdDelayMs);
+        return;
+      }
+
+      // Any other key pressed while holding trigger -> user is pressing a combo (e.g. Cmd+C, Cmd+K)
+      if (pttStateRef.current === "arming") {
+        cancelArming();
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (!matchesVoiceShortcutKey(e, shortcutSettings.voiceKey)) return;
+      if (pttStateRef.current === "arming") {
+        if (pttHoldTimerRef.current) {
+          clearTimeout(pttHoldTimerRef.current);
+          pttHoldTimerRef.current = null;
+        }
+        pttStateRef.current = "idle";
+      } else if (pttStateRef.current === "cancelled") {
+        pttStateRef.current = "idle";
+      } else if (pttStateRef.current === "recording") {
+        finishPushToTalk();
+      }
+    };
+
+    const onBlur = () => {
+      if (pttStateRef.current === "arming") {
+        if (pttHoldTimerRef.current) {
+          clearTimeout(pttHoldTimerRef.current);
+          pttHoldTimerRef.current = null;
+        }
+        pttStateRef.current = "idle";
+      } else if (pttStateRef.current === "recording") {
+        finishPushToTalk();
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("keyup", onKeyUp, true);
+    window.addEventListener("blur", onBlur);
+
+    return () => {
+      delete win.__dawnCancelHold;
+      if (pttHoldTimerRef.current) {
+        clearTimeout(pttHoldTimerRef.current);
+        pttHoldTimerRef.current = null;
+      }
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("keyup", onKeyUp, true);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [
+    shortcutSettings.voiceEnabled,
+    shortcutSettings.voiceKey,
+    shortcutSettings.holdDelayMs,
+    suspendVoiceShortcut,
+    mode,
+    startVoiceCapture,
+    finishPushToTalk,
+  ]);
 
   const handleConfirmVoiceSend = useCallback(() => {
     const spoken = (voiceText || voiceTranscriptRef.current).trim();
@@ -1601,7 +1868,7 @@ export function DynamicIsland({
                   />
                   <button
                     type="button"
-                    onClick={startVoiceCapture}
+                    onClick={() => startVoiceCapture()}
                     title="切换语音聆听"
                     className="w-7 h-7 rounded-full hover:bg-white/10 flex items-center justify-center text-white/70 hover:text-white shrink-0 cursor-pointer transition-colors"
                   >
@@ -1798,24 +2065,40 @@ export function DynamicIsland({
                   ))}
                 </div>
                 <div className="flex-1 text-[13px] text-white/95 truncate">
-                  {voiceText || "正在聆听中文语音…"}
+                  {voiceText ||
+                    (isPushToTalk
+                      ? `正在聆听，松开 ${getVoiceKeyOption(shortcutSettings.voiceKey).symbol} 即${
+                          shortcutSettings.releaseAction === "send"
+                            ? "发送"
+                            : "填入"
+                        }…`
+                      : "正在聆听中文语音…")}
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
-                  {voiceText.trim() && (
-                    <button
-                      type="button"
-                      onClick={handleConfirmVoiceSend}
-                      className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-white text-[#1A1714] cursor-pointer"
-                    >
-                      发送
-                    </button>
+                  {isPushToTalk ? (
+                    <span className="tabular px-2 py-0.5 rounded-full text-[11px] bg-white/12 text-white/85">
+                      松开 {getVoiceKeyOption(shortcutSettings.voiceKey).symbol}{" "}
+                      {shortcutSettings.releaseAction === "send"
+                        ? "发送"
+                        : "填入"}
+                    </span>
+                  ) : (
+                    voiceText.trim() && (
+                      <button
+                        type="button"
+                        onClick={handleConfirmVoiceSend}
+                        className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-white text-[#1A1714] cursor-pointer"
+                      >
+                        发送
+                      </button>
+                    )
                   )}
                   <button
                     type="button"
                     onClick={collapseToIdle}
                     className="text-[11px] text-white/50 hover:text-white cursor-pointer"
                   >
-                    取消
+                    {isPushToTalk ? "Esc 取消" : "取消"}
                   </button>
                 </div>
               </motion.div>
@@ -2090,8 +2373,14 @@ export function DynamicIsland({
               whileHover={{ scale: 1.09, x: -2 }}
               whileTap={{ scale: 0.94 }}
               transition={ISLAND_SPRING}
-              onClick={startVoiceCapture}
-              title="语音速记"
+              onClick={() => startVoiceCapture()}
+              title={
+                shortcutSettings.voiceEnabled
+                  ? `语音速记（长按 ${getVoiceKeyOption(shortcutSettings.voiceKey).symbol} 说话，松手${
+                      shortcutSettings.releaseAction === "send" ? "发送" : "填入"
+                    }）`
+                  : "语音速记"
+              }
               aria-label="语音速记"
               className="di-detached"
             >

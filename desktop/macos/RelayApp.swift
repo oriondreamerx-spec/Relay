@@ -33,17 +33,36 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
     private var speechSilenceTimer: Timer?
+    private var speechFinishTimer: Timer?
     private var latestTranscript = ""
     private var isSpeechRunning = false
+    private var isPushToTalkMode = false
+    private var localKeyMonitor: Any?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setupMainMenu()
         setupStatusBarItem()
         setupWindowAndWebView()
+        setupModifierComboMonitor()
         loadHomePage()
 
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+    }
+
+    private func setupModifierComboMonitor() {
+        localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let mods = event.modifierFlags.intersection([.command, .option, .control])
+            if !mods.isEmpty {
+                DispatchQueue.main.async {
+                    self?.webView?.evaluateJavaScript(
+                        "window.__dawnCancelHold && window.__dawnCancelHold();",
+                        completionHandler: nil
+                    )
+                }
+            }
+            return event
+        }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -90,6 +109,7 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
 
         let themeBridgeScript = """
         (function() {
+          window.__dawnNativeSpeechVersion = 2;
           function notifyTheme() {
             var t = document.documentElement.getAttribute('data-theme') || 'dark';
             if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.relayTheme) {
@@ -351,7 +371,11 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             DispatchQueue.main.async { [weak self] in
                 guard let self = self else { return }
                 if action == "start" {
-                    self.startNativeSpeech()
+                    self.startNativeSpeech(pushToTalk: false)
+                } else if action == "start_ptt" {
+                    self.startNativeSpeech(pushToTalk: true)
+                } else if action == "finish" {
+                    self.finishNativeSpeech()
                 } else if action == "stop" {
                     self.stopNativeSpeech(emitFinal: false)
                 }
@@ -383,10 +407,12 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         }
     }
 
-    private func startNativeSpeech() {
+    private func startNativeSpeech(pushToTalk: Bool = false) {
         stopNativeSpeech(emitFinal: false)
+        isPushToTalkMode = pushToTalk
 
         guard let recognizer = speechRecognizer, recognizer.isAvailable else {
+            isPushToTalkMode = false
             sendSpeechEvent(["type": "error", "message": "系统中文语音识别暂不可用，请检查网络或系统听写设置"])
             return
         }
@@ -394,6 +420,7 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         SFSpeechRecognizer.requestAuthorization { [weak self] authStatus in
             guard let self = self else { return }
             guard authStatus == .authorized else {
+                self.isPushToTalkMode = false
                 self.sendSpeechEvent([
                     "type": "error",
                     "message": "请在「系统设置 → 隐私与安全性 → 语音识别」中允许 Dawn"
@@ -404,6 +431,7 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             AVCaptureDevice.requestAccess(for: .audio) { granted in
                 DispatchQueue.main.async {
                     guard granted else {
+                        self.isPushToTalkMode = false
                         self.sendSpeechEvent([
                             "type": "error",
                             "message": "请在「系统设置 → 隐私与安全性 → 麦克风」中允许 Dawn"
@@ -455,7 +483,9 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
                     if !text.isEmpty {
                         self.latestTranscript = text
                         self.sendSpeechEvent(["type": "partial", "text": text])
-                        self.resetSpeechSilenceTimer()
+                        if !self.isPushToTalkMode {
+                            self.resetSpeechSilenceTimer()
+                        }
                     }
                     if result.isFinal {
                         self.stopNativeSpeech(emitFinal: true)
@@ -490,13 +520,34 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         }
     }
 
+    private func finishNativeSpeech() {
+        guard isSpeechRunning else { return }
+        speechSilenceTimer?.invalidate()
+        speechSilenceTimer = nil
+
+        if audioEngine.isRunning {
+            audioEngine.stop()
+        }
+        audioEngine.inputNode.removeTap(onBus: 0)
+        recognitionRequest?.endAudio()
+
+        speechFinishTimer?.invalidate()
+        speechFinishTimer = Timer.scheduledTimer(withTimeInterval: 0.35, repeats: false) { [weak self] _ in
+            guard let self = self, self.isSpeechRunning else { return }
+            self.stopNativeSpeech(emitFinal: true)
+        }
+    }
+
     private func stopNativeSpeech(emitFinal: Bool) {
         speechSilenceTimer?.invalidate()
         speechSilenceTimer = nil
+        speechFinishTimer?.invalidate()
+        speechFinishTimer = nil
 
         let captured = latestTranscript
         let wasRunning = isSpeechRunning
         isSpeechRunning = false
+        isPushToTalkMode = false
 
         if audioEngine.isRunning {
             audioEngine.stop()
