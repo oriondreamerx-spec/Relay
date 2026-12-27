@@ -371,16 +371,24 @@ export function PetSpriteRenderer({
           {/* 1. Sprout (free) */}
           {anchor && accessory === "sprout" && (
             <motion.svg
-              width={24 * accessoryScale}
-              height={22 * accessoryScale}
+              width={20 * accessoryScale * (anchor.sprout.scale ?? 1)}
+              height={19 * accessoryScale * (anchor.sprout.scale ?? 1)}
               viewBox="0 0 28 24"
-              className="pointer-events-none absolute -translate-x-1/2 -translate-y-full"
+              className="pointer-events-none absolute"
               style={{
                 left: `${anchor.sprout.left}%`,
                 top: `${anchor.sprout.top}%`,
+                x: "-50%",
+                y: "-100%",
                 transformOrigin: "bottom center",
               }}
-              animate={{ rotate: [-6, 6, -6] }}
+              animate={{
+                rotate: [
+                  (anchor.sprout.rotate ?? 0) - 5,
+                  (anchor.sprout.rotate ?? 0) + 5,
+                  (anchor.sprout.rotate ?? 0) - 5,
+                ],
+              }}
               transition={{ duration: 2.6, repeat: Infinity, ease: "easeInOut" }}
             >
               <path
@@ -408,42 +416,43 @@ export function PetSpriteRenderer({
           {/* 2. Sunglasses (free) */}
           {anchor && accessory === "sunglasses" && (
             <svg
-              width={36 * accessoryScale}
-              height={14 * accessoryScale}
-              viewBox="0 0 42 16"
-              className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
+              width={27 * accessoryScale * (anchor.sunglasses.scale ?? 1)}
+              height={10 * accessoryScale * (anchor.sunglasses.scale ?? 1)}
+              viewBox="0 0 42 15"
+              className="pointer-events-none absolute"
               style={{
                 left: `${anchor.sunglasses.left}%`,
                 top: `${anchor.sunglasses.top}%`,
+                transform: `translate(-50%, -50%) rotate(${anchor.sunglasses.rotate ?? 0}deg)`,
               }}
             >
               <rect
                 x="1.5"
-                y="2"
+                y="2.2"
                 width="16"
-                height="11"
-                rx="4.8"
+                height="10.2"
+                rx="4.6"
                 fill="#3A322C"
-                fillOpacity="0.88"
+                fillOpacity="0.9"
                 stroke="#8C5A3C"
-                strokeWidth="1.5"
+                strokeWidth="1.4"
               />
               <rect
                 x="24.5"
-                y="2"
+                y="2.2"
                 width="16"
-                height="11"
-                rx="4.8"
+                height="10.2"
+                rx="4.6"
                 fill="#3A322C"
-                fillOpacity="0.88"
+                fillOpacity="0.9"
                 stroke="#8C5A3C"
-                strokeWidth="1.5"
+                strokeWidth="1.4"
               />
               <path
-                d="M 17.5 6.2 Q 21 4.2 24.5 6.2"
+                d="M 17.5 6.2 Q 21 4.4 24.5 6.2"
                 fill="none"
                 stroke="#8C5A3C"
-                strokeWidth="1.8"
+                strokeWidth="1.7"
               />
               <line
                 x1="5"
@@ -471,13 +480,14 @@ export function PetSpriteRenderer({
           {/* 3. Warm Red Scarf (free) */}
           {anchor && accessory === "scarf" && (
             <svg
-              width={46 * accessoryScale}
-              height={24 * accessoryScale}
+              width={38 * accessoryScale * (anchor.scarf.scale ?? 1)}
+              height={20 * accessoryScale * (anchor.scarf.scale ?? 1)}
               viewBox="0 0 54 28"
-              className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 overflow-visible"
+              className="pointer-events-none absolute overflow-visible"
               style={{
                 left: `${anchor.scarf.left}%`,
                 top: `${anchor.scarf.top}%`,
+                transform: `translate(-50%, -50%) rotate(${anchor.scarf.rotate ?? 0}deg)`,
               }}
             >
               <path
@@ -508,13 +518,14 @@ export function PetSpriteRenderer({
           {/* 4. Mini Pour-Over Coffee Mug (6 snacks) */}
           {anchor && accessory === "coffee" && (
             <svg
-              width={22 * accessoryScale}
-              height={24 * accessoryScale}
+              width={20 * accessoryScale * (anchor.coffee.scale ?? 1)}
+              height={22 * accessoryScale * (anchor.coffee.scale ?? 1)}
               viewBox="0 0 26 28"
-              className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 overflow-visible"
+              className="pointer-events-none absolute overflow-visible"
               style={{
                 left: `${anchor.coffee.left}%`,
                 top: `${anchor.coffee.top}%`,
+                transform: `translate(-50%, -50%) rotate(${anchor.coffee.rotate ?? 0}deg)`,
               }}
             >
               {/* Gentle steam */}
@@ -578,13 +589,14 @@ export function PetSpriteRenderer({
           {/* 5. Starry Nightcap (8 snacks) */}
           {anchor && accessory === "nightcap" && (
             <svg
-              width={32 * accessoryScale}
-              height={24 * accessoryScale}
+              width={28 * accessoryScale * (anchor.nightcap.scale ?? 1)}
+              height={21 * accessoryScale * (anchor.nightcap.scale ?? 1)}
               viewBox="0 0 38 28"
-              className="pointer-events-none absolute -translate-x-1/2 -translate-y-full overflow-visible"
+              className="pointer-events-none absolute overflow-visible"
               style={{
                 left: `${anchor.nightcap.left}%`,
                 top: `${anchor.nightcap.top}%`,
+                transform: `translate(-50%, -100%) rotate(${anchor.nightcap.rotate ?? 0}deg)`,
               }}
             >
               {/* Soft tilted cap */}
@@ -626,13 +638,14 @@ export function PetSpriteRenderer({
           {/* 6. Worker's Red Bowtie (10 snacks) */}
           {anchor && accessory === "bowtie" && (
             <svg
-              width={28 * accessoryScale}
-              height={16 * accessoryScale}
+              width={22 * accessoryScale * (anchor.bowtie.scale ?? 1)}
+              height={13 * accessoryScale * (anchor.bowtie.scale ?? 1)}
               viewBox="0 0 34 18"
-              className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
+              className="pointer-events-none absolute"
               style={{
                 left: `${anchor.bowtie.left}%`,
                 top: `${anchor.bowtie.top}%`,
+                transform: `translate(-50%, -50%) rotate(${anchor.bowtie.rotate ?? 0}deg)`,
               }}
             >
               <path

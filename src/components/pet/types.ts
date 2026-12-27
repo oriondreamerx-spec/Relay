@@ -23,6 +23,8 @@ export type PetSpriteSet = Record<PetSpriteKey, string>;
 export interface AccessoryPoint {
   left: number;
   top: number;
+  rotate?: number;
+  scale?: number;
 }
 
 export interface AccessoryAnchor {
