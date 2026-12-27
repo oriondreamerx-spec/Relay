@@ -38,7 +38,7 @@ interface PetRoamingStageProps {
 const DESKTOP_MIN_X = 38;
 const DESKTOP_MAX_X = 94;
 const PET_DESKTOP_SIZE = 104;
-const PET_COMPACT_SIZE = 68;
+const PET_COMPACT_SIZE = 64;
 /** How many px the pet's visible paws gently sink onto & press over the white card top border (10px ~ 14px) */
 const CARD_OVERLAP_PX = 12;
 
@@ -59,11 +59,19 @@ export function PetRoamingStage({
   compact = false,
   className = "",
 }: PetRoamingStageProps) {
-  const { preferences, lightMood, islandListening, celebrateSignal } = usePet();
+  const {
+    petState: remotePetState,
+    activePetName,
+    activeAccessory,
+    lightMood,
+    islandListening,
+    celebrateSignal,
+    greetingSignal,
+  } = usePet();
 
   const petDef = useMemo(
-    () => getPetDefinition(preferences.activePetId),
-    [preferences.activePetId]
+    () => getPetDefinition(remotePetState.active_pet_id),
+    [remotePetState.active_pet_id]
   );
 
   // Responsive compact check (< 768px)
@@ -84,9 +92,12 @@ export function PetRoamingStage({
   const [xPercent, setXPercent] = useState<number>(76);
   const [facing, setFacing] = useState<PetFacing>("left");
   const [petState, setPetState] = useState<PetState>(
-    preferences.dndSnooze ? "snoozing" : "idle"
+    remotePetState.snooze_mode ? "snoozing" : "idle"
   );
   const [walkDurationSec, setWalkDurationSec] = useState<number>(1.8);
+  const [celebrationTier, setCelebrationTier] = useState<
+    "normal" | "luxury" | "matter"
+  >("normal");
 
   // Dragging offset (px relative to resting position)
   const [isDragging, setIsDragging] = useState(false);
@@ -95,7 +106,7 @@ export function PetRoamingStage({
     y: 0,
   });
 
-  // UI overlays: anchored frosted-glass bubble & Nest Popover
+  // UI overlays: anchored frosted-glass bubble & 3-Tab Nest Popover
   const [bubble, setBubble] = useState<PetBubbleState | null>(null);
   const [nestOpen, setNestOpen] = useState(false);
   const [footsteps, setFootsteps] = useState<FootstepMark[]>([]);
@@ -113,8 +124,8 @@ export function PetRoamingStage({
   const nestOpenRef = useRef(nestOpen);
   nestOpenRef.current = nestOpen;
 
-  const dndSnoozeRef = useRef(preferences.dndSnooze);
-  dndSnoozeRef.current = preferences.dndSnooze;
+  const dndSnoozeRef = useRef(remotePetState.snooze_mode);
+  dndSnoozeRef.current = remotePetState.snooze_mode;
 
   const islandListeningRef = useRef(islandListening);
   islandListeningRef.current = islandListening;
@@ -135,6 +146,7 @@ export function PetRoamingStage({
   );
   const clickTimestampsRef = useRef<number[]>([]);
   const lastCelebrateSeqRef = useRef<number>(0);
+  const lastGreetingSeqRef = useRef<number>(0);
   const lastReminderTimeRef = useRef<number>(0);
   const reminderIdxRef = useRef<number>(0);
   const lateNightShownRef = useRef<boolean>(false);
@@ -167,13 +179,13 @@ export function PetRoamingStage({
       text: string,
       opts?: {
         durationMs?: number;
-        variant?: "default" | "celebrate" | "reminder";
+        variant?: "default" | "celebrate" | "luxury" | "reminder";
         actionLabel?: string;
         onAction?: () => void;
       }
     ) => {
       if (!text) return;
-      const durationMs = opts?.durationMs ?? 3600;
+      const durationMs = opts?.durationMs ?? 3800;
       const id = `b-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       setBubble({
         id,
@@ -237,7 +249,7 @@ export function PetRoamingStage({
     [isCompact, restingTopPx]
   );
 
-  // Move pet smoothly to target horizontal percentage
+  // Move pet smoothly to target horizontal percentage (using personality walkSpeedFactor)
   const walkTo = useCallback(
     (targetX: number, onArrive?: () => void, speedMultiplier = 1) => {
       if (isCompact) {
@@ -254,7 +266,8 @@ export function PetRoamingStage({
       }
 
       const nextFacing: PetFacing = clamped < currentX ? "left" : "right";
-      const durationSec = clamp(dist / 16 / speedMultiplier, 0.75, 2.6);
+      const effectiveSpeed = petDef.physics.walkSpeedFactor * speedMultiplier;
+      const durationSec = clamp(dist / (15 * effectiveSpeed), 0.75, 3.6);
 
       clearActionTimers();
       setFacing(nextFacing);
@@ -275,12 +288,12 @@ export function PetRoamingStage({
         }
       }, durationSec * 1000 + 60);
     },
-    [isCompact, clearActionTimers, spawnFootstepTrail]
+    [isCompact, petDef.physics.walkSpeedFactor, clearActionTimers, spawnFootstepTrail]
   );
 
-  // 1. Focus DND Snooze reaction
+  // 1. Focus DND Snooze reaction (synced with Supabase pet_state.snooze_mode)
   useEffect(() => {
-    if (preferences.dndSnooze) {
+    if (remotePetState.snooze_mode) {
       clearActionTimers();
       setBubble(null);
       if (!isCompact) {
@@ -298,20 +311,40 @@ export function PetRoamingStage({
           : prev
       );
     }
-  }, [preferences.dndSnooze, isCompact, clearActionTimers]);
+  }, [remotePetState.snooze_mode, isCompact, clearActionTimers]);
 
   // 2. Remote echo with bottom Obsidian Dynamic Island
   useEffect(() => {
-    if (preferences.dndSnooze || isDraggingRef.current) return;
+    if (remotePetState.snooze_mode || isDraggingRef.current) return;
     if (islandListening) {
       clearActionTimers();
       setPetState("listening");
     } else {
       setPetState((prev) => (prev === "listening" ? "idle" : prev));
     }
-  }, [islandListening, preferences.dndSnooze, clearActionTimers]);
+  }, [islandListening, remotePetState.snooze_mode, clearActionTimers]);
 
-  // 3. Task completion → bouncy treat celebration
+  // 3. Helium AI cached greeting bubble (shows gently for 4s then fades out)
+  useEffect(() => {
+    if (
+      !greetingSignal ||
+      greetingSignal.seq === lastGreetingSeqRef.current
+    ) {
+      return;
+    }
+    lastGreetingSeqRef.current = greetingSignal.seq;
+    if (
+      remotePetState.snooze_mode ||
+      isDraggingRef.current ||
+      nestOpenRef.current ||
+      isCompact
+    ) {
+      return;
+    }
+    showBubble(greetingSignal.text, { durationMs: 4000 });
+  }, [greetingSignal, remotePetState.snooze_mode, isCompact, showBubble]);
+
+  // 4. Task / Matter completion → tiered snack reward celebration
   useEffect(() => {
     if (
       !celebrateSignal ||
@@ -320,22 +353,42 @@ export function PetRoamingStage({
       return;
     }
     lastCelebrateSeqRef.current = celebrateSignal.seq;
-    if (preferences.dndSnooze || isDraggingRef.current) return;
+    if (remotePetState.snooze_mode || isDraggingRef.current) return;
+
+    const amount = celebrateSignal.payload.snackAmount ?? 1;
+    const tier = celebrateSignal.payload.tier ?? "normal";
 
     const triggerCelebrationPose = () => {
+      setCelebrationTier(tier);
       setPetState("celebrating");
       const praise = pickRandomLine(petDef.lines.celebrate);
-      const text = celebrateSignal.payload.taskTitle
-        ? `「${truncateTitle(celebrateSignal.payload.taskTitle, 9)}」搞定！${praise}`
-        : praise;
-      showBubble(text, { durationMs: 3600, variant: "celebrate" });
+
+      let text: string;
+      if (tier === "matter") {
+        text = `「${truncateTitle(celebrateSignal.payload.taskTitle || "事项", 9)}」圆满完结！收获 +${amount} 颗晨光零食 ✨`;
+      } else if (tier === "luxury") {
+        text = `清掉久等旧账！收获 +${amount} 颗豪华零食 ✨ ${praise}`;
+      } else {
+        text = celebrateSignal.payload.taskTitle
+          ? `「${truncateTitle(celebrateSignal.payload.taskTitle, 9)}」搞定！+${amount} 颗零食 · ${praise}`
+          : `+${amount} 颗零食！${praise}`;
+      }
+
+      showBubble(text, {
+        durationMs: tier === "normal" ? 3600 : 4400,
+        variant: tier === "normal" ? "celebrate" : "luxury",
+      });
 
       if (stateTimerRef.current) clearTimeout(stateTimerRef.current);
-      stateTimerRef.current = setTimeout(() => {
-        if (!dndSnoozeRef.current && !isDraggingRef.current) {
-          setPetState(islandListeningRef.current ? "listening" : "idle");
-        }
-      }, 3200);
+      stateTimerRef.current = setTimeout(
+        () => {
+          if (!dndSnoozeRef.current && !isDraggingRef.current) {
+            setCelebrationTier("normal");
+            setPetState(islandListeningRef.current ? "listening" : "idle");
+          }
+        },
+        tier === "normal" ? 3200 : 4000
+      );
     };
 
     if (isCompact) {
@@ -346,17 +399,17 @@ export function PetRoamingStage({
     const side = celebrateSignal.payload.side ?? "left";
     const targetX =
       side === "right" ? 76 + Math.random() * 8 : 45 + Math.random() * 12;
-    walkTo(targetX, triggerCelebrationPose, 1.55);
+    walkTo(targetX, triggerCelebrationPose, 1.5);
   }, [
     celebrateSignal,
-    preferences.dndSnooze,
+    remotePetState.snooze_mode,
     isCompact,
     petDef.lines.celebrate,
     showBubble,
     walkTo,
   ]);
 
-  // 4. Autonomous roaming, natural sunlight schedule, late-night care & waiting radar reminder
+  // 5. Autonomous personality-driven roaming, sunlight schedule, late-night care & waiting radar reminder
   useEffect(() => {
     if (isCompact) return;
 
@@ -398,17 +451,14 @@ export function PetRoamingStage({
           }, 5200);
         });
       }
-    }, 5200);
+    }, 8500);
 
     let loopTimer: ReturnType<typeof setTimeout> | null = null;
     const scheduleNextAction = () => {
       const baseDelay =
-        lightMood === "afternoon"
-          ? 11_000
-          : lightMood === "evening"
-          ? 10_000
-          : 8_500;
-      const jitter = Math.random() * 5_000;
+        petDef.physics.roamIntervalMs +
+        (lightMood === "afternoon" ? 2500 : lightMood === "evening" ? 1500 : 0);
+      const jitter = Math.random() * 4500;
       loopTimer = setTimeout(() => {
         if (
           !dndSnoozeRef.current &&
@@ -419,8 +469,12 @@ export function PetRoamingStage({
         ) {
           const hour = getBeijingHour();
           const roll = Math.random();
+          const snoozeChance =
+            lightMood === "afternoon"
+              ? Math.min(0.62, petDef.physics.autoSnoozeChance + 0.16)
+              : petDef.physics.autoSnoozeChance;
 
-          if (hour >= 21 && (!lateNightShownRef.current || roll < 0.18)) {
+          if (hour >= 21 && (!lateNightShownRef.current || roll < 0.16)) {
             lateNightShownRef.current = true;
             showBubble(pickRandomLine(petDef.lines.lateNight), {
               durationMs: 4000,
@@ -428,7 +482,7 @@ export function PetRoamingStage({
           } else if (
             overdueWaitingRef.current.length > 0 &&
             Date.now() - lastReminderTimeRef.current > 36_000 &&
-            roll < 0.35
+            roll < 0.34
           ) {
             const list = overdueWaitingRef.current;
             const target = list[reminderIdxRef.current % list.length];
@@ -456,18 +510,33 @@ export function PetRoamingStage({
                 }
               }, 5200);
             });
-          } else if (lightMood === "afternoon" && roll < 0.42) {
+          } else if (roll < snoozeChance) {
+            // Orange cat naps casually much more often; shiba stays active
             setPetState("snoozing");
-            stateTimerRef.current = setTimeout(() => {
-              if (!dndSnoozeRef.current && !islandListeningRef.current) {
-                setPetState("idle");
-              }
-            }, 8500);
+            stateTimerRef.current = setTimeout(
+              () => {
+                if (!dndSnoozeRef.current && !islandListeningRef.current) {
+                  setPetState("idle");
+                }
+              },
+              petDef.id === "orange_cat_mochi" ? 10500 : 8000
+            );
           } else {
+            // Casual roam — orange cat takes shorter whimsical hops; shiba patrols wide
+            const span =
+              petDef.id === "orange_cat_mochi"
+                ? 18
+                : petDef.id === "capybara_mochi"
+                ? 22
+                : DESKTOP_MAX_X - DESKTOP_MIN_X - 4;
             const nextX =
-              DESKTOP_MIN_X +
-              2 +
-              Math.random() * (DESKTOP_MAX_X - DESKTOP_MIN_X - 4);
+              petDef.id === "shiba_mochi"
+                ? DESKTOP_MIN_X + 2 + Math.random() * span
+                : clamp(
+                    xPercentRef.current + (Math.random() - 0.5) * span * 2,
+                    DESKTOP_MIN_X + 2,
+                    DESKTOP_MAX_X - 2
+                  );
             walkTo(nextX);
           }
         }
@@ -481,7 +550,7 @@ export function PetRoamingStage({
       clearTimeout(initialReminderTimer);
       if (loopTimer) clearTimeout(loopTimer);
     };
-  }, [isCompact, lightMood, petDef.lines.lateNight, showBubble, walkTo]);
+  }, [isCompact, lightMood, petDef, showBubble, walkTo]);
 
   useEffect(() => {
     return () => {
@@ -490,9 +559,9 @@ export function PetRoamingStage({
     };
   }, [clearActionTimers]);
 
-  // Pointer interactions: accurately separate Click vs Drag, single click vs 5x Easter Egg
+  // Pointer interactions: separate Click vs Drag, single click vs personality easter egg
   const triggerPetClick = useCallback(() => {
-    if (preferences.dndSnooze) {
+    if (remotePetState.snooze_mode) {
       showBubble(pickRandomLine(petDef.lines.snoozing), { durationMs: 3200 });
       return;
     }
@@ -504,22 +573,21 @@ export function PetRoamingStage({
 
     clearActionTimers();
 
-    if (recent.length >= 5) {
+    if (recent.length >= petDef.physics.easterEggClicks) {
       clickTimestampsRef.current = [];
       setPetState("easter_egg");
       showBubble(pickRandomLine(petDef.lines.easterEgg), {
-        durationMs: 3800,
+        durationMs: 4200,
         variant: "celebrate",
       });
       stateTimerRef.current = setTimeout(() => {
         if (!dndSnoozeRef.current && !isDraggingRef.current) {
           setPetState(islandListeningRef.current ? "listening" : "idle");
         }
-      }, 1250);
+      }, 1300);
       return;
     }
 
-    // Single click: switches to celebrating.png for ~1.2s with jelly squish + hearts
     setPetState("petted");
     showBubble(pickRandomLine(petDef.lines.petted), { durationMs: 3500 });
     stateTimerRef.current = setTimeout(() => {
@@ -527,7 +595,7 @@ export function PetRoamingStage({
         setPetState(islandListeningRef.current ? "listening" : "idle");
       }
     }, 1200);
-  }, [preferences.dndSnooze, petDef.lines, clearActionTimers, showBubble]);
+  }, [remotePetState.snooze_mode, petDef, clearActionTimers, showBubble]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
@@ -585,7 +653,7 @@ export function PetRoamingStage({
       setDragOffset({ x: 0, y: 0 });
       setIsDragging(false);
       setPetState(
-        preferences.dndSnooze
+        remotePetState.snooze_mode
           ? "snoozing"
           : islandListeningRef.current
           ? "listening"
@@ -598,7 +666,7 @@ export function PetRoamingStage({
   };
 
   const handleMouseEnter = () => {
-    if (isDragging || nestOpen || preferences.dndSnooze || bubble) return;
+    if (isDragging || nestOpen || remotePetState.snooze_mode || bubble) return;
     const hour = getBeijingHour();
     const lines =
       hour >= 21
@@ -624,26 +692,24 @@ export function PetRoamingStage({
     setNestOpen((prev) => !prev);
   };
 
-  // Align the visible paws of the sprite (at visibleBottomRatio of the square box)
-  // so they sink CARD_OVERLAP_PX (12px) over the top border of the white cards below.
+  // Align visible paws (at visibleBottomRatio of 512x512 square) to sink CARD_OVERLAP_PX (12px) over white card top edge
   const visibleBottomPx = Math.round(petSize * petDef.visibleBottomRatio);
   const petTopPx = restingTopPx - visibleBottomPx + CARD_OVERLAP_PX;
-  // Shadow sits right along the white card top border directly underneath the pet
+  // Shadow sits directly along the card top edge underneath the pet
   const shadowTopInBoxPx = visibleBottomPx - CARD_OVERLAP_PX + 2;
 
   // Auto-flip bubble to top-left when pet approaches right viewport edge
   const bubbleFlipLeft = xPercent > 68;
   const popoverAlign: "left" | "right" =
-    xPercent > 65 || isCompact ? "right" : "left";
+    xPercent > 60 || isCompact ? "right" : "left";
 
-  // Compact mode (Mobile < 768px): quietly perched at top-right of first card, zero wide roaming
+  // Compact mode (Mobile < 768px — untouched layout behavior)
   if (isCompact) {
     return (
       <div
         className={`pointer-events-none absolute top-0 right-2 z-30 flex flex-col items-end ${className}`}
       >
         <div className="relative">
-          {/* Compact Anchored Frosted Bubble (top-left of pet on narrow screen) */}
           <AnimatePresence>
             {bubble && !nestOpen && (
               <motion.div
@@ -653,7 +719,7 @@ export function PetRoamingStage({
                 exit={{ opacity: 0, y: 3, scale: 0.94 }}
                 transition={{ duration: 0.22 }}
                 onClick={() => bubble.onAction?.()}
-                className={`pointer-events-auto absolute right-[76%] bottom-[68%] w-max max-w-[215px] px-3 py-1.5 rounded-2xl bg-[#FFFDF9]/88 backdrop-blur-md border border-[#EFE6DC] shadow-[0_6px_20px_rgba(140,90,60,0.08)] text-[11.5px] leading-snug text-[#3A322C] flex items-start gap-1.5 ${
+                className={`pointer-events-auto absolute right-[76%] bottom-[64%] w-max max-w-[215px] px-3 py-1.5 rounded-2xl bg-[#FFFDF9]/90 backdrop-blur-md border border-[#EFE6DC] shadow-[0_6px_20px_rgba(140,90,60,0.08)] text-[11.5px] leading-snug text-[#3A322C] flex items-start gap-1.5 ${
                   bubble.onAction ? "cursor-pointer hover:bg-[#FFFDF9]" : ""
                 }`}
               >
@@ -661,35 +727,33 @@ export function PetRoamingStage({
                   ✦
                 </span>
                 <span>{bubble.text}</span>
-                {/* Bottom-right pointer triangle toward pet's head */}
                 <span className="pointer-events-none absolute right-3 -bottom-[5px] w-2.5 h-2.5 rotate-45 bg-[#FFFDF9] border-r border-b border-[#EFE6DC]" />
               </motion.div>
             )}
           </AnimatePresence>
 
-          {/* Compact Pet Body */}
           <div
             role="button"
             tabIndex={0}
-            aria-label={`${petDef.name}，点击摸头，双击打开小窝`}
+            aria-label={`${activePetName}，点击摸头，双击打开小窝`}
             onClick={triggerPetClick}
             onDoubleClick={handleDoubleClick}
             onContextMenu={handleContextMenu}
             className="pointer-events-auto relative cursor-pointer touch-manipulation"
             style={{ width: petSize, height: petSize }}
           >
-            {/* Subtle warm-brown contact shadow */}
             <div
-              className="pointer-events-none absolute left-1/2 -translate-x-1/2 w-[42px] h-[8px] rounded-full bg-[#8C5A3C]/15 blur-[3.5px]"
-              style={{ top: Math.round(petSize * 0.76) }}
+              className="pointer-events-none absolute left-1/2 -translate-x-1/2 w-[40px] h-[7px] rounded-full bg-[#8C5A3C]/15 blur-[3.5px]"
+              style={{ top: Math.round(petSize * 0.85) }}
             />
             <PetSpriteRenderer
               pet={petDef}
               state={petState}
-              accessory={preferences.accessory}
+              accessory={activeAccessory}
               facing="left"
               lightMood={lightMood}
               size={petSize}
+              celebrationTier={celebrationTier}
             />
           </div>
 
@@ -706,7 +770,7 @@ export function PetRoamingStage({
     );
   }
 
-  // Desktop Out-of-Frame Transparent Roaming Stage
+  // Desktop Out-of-Frame Transparent Roaming Stage (>= 768px)
   return (
     <div
       ref={stageRef}
@@ -747,7 +811,13 @@ export function PetRoamingStage({
                 fill="#E5A24B"
                 opacity="0.58"
               />
-              <circle cx="14.5" cy="3.5" r="1.15" fill="#F4C784" opacity="0.75" />
+              <circle
+                cx="14.5"
+                cy="3.5"
+                r="1.15"
+                fill="#F4C784"
+                opacity="0.75"
+              />
             </svg>
           </motion.div>
         ))}
@@ -807,13 +877,15 @@ export function PetRoamingStage({
                 bubble.onAction();
               }}
               style={{
-                bottom: "80%",
+                bottom: "74%",
               }}
-              className={`pointer-events-auto absolute z-40 w-max max-w-[264px] px-3.5 py-2 rounded-2xl bg-[#FFFDF9]/88 backdrop-blur-md border border-[#EFE6DC] shadow-[0_6px_20px_rgba(140,90,60,0.08)] text-[12px] leading-relaxed text-[#3A322C] flex items-start gap-1.5 ${
-                bubbleFlipLeft ? "right-[56%]" : "left-[56%]"
-              } ${
+              className={`pointer-events-auto absolute z-40 w-max max-w-[272px] px-3.5 py-2 rounded-2xl bg-[#FFFDF9]/90 backdrop-blur-md border shadow-[0_6px_20px_rgba(140,90,60,0.08)] text-[12px] leading-relaxed text-[#3A322C] flex items-start gap-1.5 ${
+                bubble.variant === "luxury"
+                  ? "border-[#E5A24B]/55"
+                  : "border-[#EFE6DC]"
+              } ${bubbleFlipLeft ? "right-[52%]" : "left-[52%]"} ${
                 bubble.onAction
-                  ? "cursor-pointer hover:bg-[#FFFDF9] hover:border-[#E5A24B]/45 transition-colors"
+                  ? "cursor-pointer hover:bg-[#FFFDF9] hover:border-[#E5A24B]/55 transition-colors"
                   : ""
               }`}
             >
@@ -832,9 +904,11 @@ export function PetRoamingStage({
               {/* Refined pointer triangle pointing directly at the pet's head */}
               <span
                 aria-hidden="true"
-                className={`pointer-events-none absolute -bottom-[5.5px] w-2.5 h-2.5 rotate-45 bg-[#FFFDF9] border-r border-b border-[#EFE6DC] ${
-                  bubbleFlipLeft ? "right-4" : "left-4"
-                }`}
+                className={`pointer-events-none absolute -bottom-[5.5px] w-2.5 h-2.5 rotate-45 bg-[#FFFDF9] border-r border-b ${
+                  bubble.variant === "luxury"
+                    ? "border-[#E5A24B]/55"
+                    : "border-[#EFE6DC]"
+                } ${bubbleFlipLeft ? "right-4" : "left-4"}`}
               />
             </motion.div>
           )}
@@ -844,7 +918,7 @@ export function PetRoamingStage({
         <div
           role="button"
           tabIndex={0}
-          aria-label={`${petDef.name}，点击摸头，拖动拎起，双击或右键打开小窝`}
+          aria-label={`${activePetName}，点击摸头，拖动拎起，双击或右键打开小窝`}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
@@ -890,14 +964,15 @@ export function PetRoamingStage({
           <PetSpriteRenderer
             pet={petDef}
             state={petState}
-            accessory={preferences.accessory}
+            accessory={activeAccessory}
             facing={facing}
             lightMood={lightMood}
             size={petSize}
+            celebrationTier={celebrationTier}
           />
         </div>
 
-        {/* Double-click / Right-click Frosted-Glass Nest Popover */}
+        {/* Double-click / Right-click 3-Tab Frosted-Glass Nest Popover */}
         <AnimatePresence>
           {nestOpen && (
             <PetNestPopover

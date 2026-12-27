@@ -1,51 +1,89 @@
+import {
+  ACCESSORY_PRICES,
+  PET_UNLOCK_PRICES,
+  type PetAccessoryId,
+  type PetId,
+} from "@/lib/pet-config";
 import type { PetAccessoryMeta, PetDefinition } from "./types";
 
 export const PET_ACCESSORIES: PetAccessoryMeta[] = [
-  { id: "none", label: "素颜" },
-  { id: "sprout", label: "小发芽" },
-  { id: "sunglasses", label: "小墨镜" },
-  { id: "scarf", label: "小围巾" },
+  { id: "none", label: "素颜", price: ACCESSORY_PRICES.none },
+  { id: "sprout", label: "小发芽", price: ACCESSORY_PRICES.sprout },
+  { id: "sunglasses", label: "小墨镜", price: ACCESSORY_PRICES.sunglasses },
+  { id: "scarf", label: "小围巾", price: ACCESSORY_PRICES.scarf },
+  { id: "coffee", label: "手冲咖啡", price: ACCESSORY_PRICES.coffee },
+  { id: "nightcap", label: "晚安睡帽", price: ACCESSORY_PRICES.nightcap },
+  { id: "bowtie", label: "红领结", price: ACCESSORY_PRICES.bowtie },
 ];
 
-export const UPCOMING_PET_PREVIEWS = [
-  { id: "orange_cat", name: "暖橘团子猫", status: "敬请期待" },
-  { id: "capybara", name: "佛系水豚君", status: "敬请期待" },
-  { id: "morning_duck", name: "晨光小黄鸭", status: "敬请期待" },
-] as const;
+const ALL_ACCESSORIES: PetAccessoryId[] = [
+  "none",
+  "sprout",
+  "sunglasses",
+  "scarf",
+  "coffee",
+  "nightcap",
+  "bowtie",
+];
 
-export const PET_REGISTRY: Record<string, PetDefinition> = {
+export const PET_ORDER: PetId[] = [
+  "shiba_mochi",
+  "orange_cat_mochi",
+  "capybara_mochi",
+];
+
+export const PET_REGISTRY: Record<PetId, PetDefinition> = {
   shiba_mochi: {
     id: "shiba_mochi",
-    name: "晨光团子柴犬",
-    shortName: "团子柴",
-    tagline: "软绵绵的晨光小柴，陪你把每一件小事安稳收工",
+    defaultName: "柴团子",
+    speciesLabel: "晨光柴犬",
+    personalityTag: "元气忠犬型",
+    tagline: "热情捧场、仪式感拉满的打气小能手，陪你把每件小事稳稳收工",
+    unlockPrice: PET_UNLOCK_PRICES.shiba_mochi,
     accentColor: "#E5A24B",
     defaultFacing: "right",
-    visibleBottomRatio: 0.8,
+    visibleBottomRatio: 0.91,
     sprites: {
       idle: "/pets/shiba-mochi/idle.png",
       snoozing: "/pets/shiba-mochi/snoozing.png",
       celebrating: "/pets/shiba-mochi/celebrating.png",
       listening: "/pets/shiba-mochi/listening.png",
     },
+    physics: {
+      breatheDuration: 3.2,
+      jumpHeight: -22,
+      walkSpeedFactor: 1.05,
+      roamIntervalMs: 8500,
+      autoSnoozeChance: 0.14,
+      easterEggClicks: 5,
+    },
     accessoryAnchors: {
       idle: {
-        sprout: { left: 58, top: 26 },
-        sunglasses: { left: 63, top: 43 },
-        scarf: { left: 59, top: 63 },
+        sprout: { left: 59, top: 38 },
+        sunglasses: { left: 66, top: 55 },
+        scarf: { left: 62, top: 75 },
+        coffee: { left: 87, top: 82 },
+        nightcap: { left: 58, top: 38 },
+        bowtie: { left: 65, top: 74 },
       },
       celebrating: {
-        sprout: { left: 47, top: 18 },
-        sunglasses: { left: 45, top: 32 },
-        scarf: { left: 46, top: 48 },
+        sprout: { left: 48, top: 21 },
+        sunglasses: { left: 45, top: 36 },
+        scarf: { left: 46, top: 53 },
+        coffee: { left: 19, top: 43 },
+        nightcap: { left: 48, top: 21 },
+        bowtie: { left: 46, top: 51 },
       },
       listening: {
-        sprout: { left: 41, top: 24 },
-        sunglasses: { left: 39, top: 43 },
-        scarf: { left: 42, top: 60 },
+        sprout: { left: 43, top: 35 },
+        sunglasses: { left: 41, top: 54 },
+        scarf: { left: 44, top: 72 },
+        coffee: { left: 15, top: 83 },
+        nightcap: { left: 42, top: 35 },
+        bowtie: { left: 44, top: 70 },
       },
     },
-    supportedAccessories: ["none", "sprout", "sunglasses", "scarf"],
+    supportedAccessories: ALL_ACCESSORIES,
     lines: {
       morning: [
         "早安！今天的晨光刚刚好，先挑一件轻松的开始吧~",
@@ -67,7 +105,7 @@ export const PET_REGISTRY: Record<string, PetDefinition> = {
         "已经很晚啦，剩下的事交给明天的晨光吧~",
       ],
       celebrate: [
-        "太棒啦！奖励自己一颗小饼干，我先替你吃啦~",
+        "太棒啦！奖励一颗晨光零食，我先替你欢呼~",
         "耶！又搞定一件，给你摇摇小尾巴！",
         "咔嚓咔嚓~ 这颗小饼干真香，继续保持节奏！",
         "漂亮！离今天稳稳收工又近了一步~",
@@ -79,7 +117,7 @@ export const PET_REGISTRY: Record<string, PetDefinition> = {
         "贴贴！祝你今天顺顺利利~",
       ],
       easterEgg: [
-        "呀！太痒啦，团子要翻跟头啦——",
+        "呀！太痒啦，柴团子要开心翻跟头啦——",
         "被你发现隐藏技了！给你表演一个糯米打滚~",
       ],
       pickedUp: [
@@ -90,13 +128,196 @@ export const PET_REGISTRY: Record<string, PetDefinition> = {
       snoozing: ["去角落眯一会儿，有事双击叫醒我哦… zZz"],
     },
   },
+
+  orange_cat_mochi: {
+    id: "orange_cat_mochi",
+    defaultName: "橘团子",
+    speciesLabel: "焦糖橘猫",
+    personalityTag: "傲娇慢热型",
+    tagline: "嘴硬心软的松弛感小橘猫，爱在白卡片上晒太阳打盹，关键时刻很护着你",
+    unlockPrice: PET_UNLOCK_PRICES.orange_cat_mochi,
+    accentColor: "#D46A43",
+    defaultFacing: "right",
+    visibleBottomRatio: 0.91,
+    sprites: {
+      idle: "/pets/orange-cat-mochi/idle.png",
+      snoozing: "/pets/orange-cat-mochi/snoozing.png",
+      celebrating: "/pets/orange-cat-mochi/celebrating.png",
+      listening: "/pets/orange-cat-mochi/listening.png",
+    },
+    physics: {
+      breatheDuration: 3.6,
+      jumpHeight: -18,
+      walkSpeedFactor: 0.78,
+      roamIntervalMs: 11200,
+      autoSnoozeChance: 0.48,
+      easterEggClicks: 4,
+    },
+    accessoryAnchors: {
+      idle: {
+        sprout: { left: 57, top: 37 },
+        sunglasses: { left: 64, top: 55 },
+        scarf: { left: 60, top: 75 },
+        coffee: { left: 86, top: 82 },
+        nightcap: { left: 56, top: 37 },
+        bowtie: { left: 63, top: 74 },
+      },
+      celebrating: {
+        sprout: { left: 46, top: 21 },
+        sunglasses: { left: 43, top: 36 },
+        scarf: { left: 45, top: 53 },
+        coffee: { left: 19, top: 44 },
+        nightcap: { left: 46, top: 21 },
+        bowtie: { left: 44, top: 52 },
+      },
+      listening: {
+        sprout: { left: 37, top: 40 },
+        sunglasses: { left: 38, top: 57 },
+        scarf: { left: 42, top: 73 },
+        coffee: { left: 15, top: 84 },
+        nightcap: { left: 36, top: 40 },
+        bowtie: { left: 41, top: 72 },
+      },
+    },
+    supportedAccessories: ALL_ACCESSORIES,
+    lines: {
+      morning: [
+        "喵…起挺早嘛，先别急，本喵刚占好晒太阳的位置。",
+        "早安咯，先把最烦的那件清掉，下午才好安心摸鱼呀。",
+      ],
+      afternoon: [
+        "午后最适合眯一会儿了…你先忙，我帮你看着这张卡片。",
+        "哼，别老盯着屏幕啦，喝口温水再继续。",
+      ],
+      evening: [
+        "天快黑咯，今天也算勉强及格吧…其实干得还不错啦。",
+        "傍晚啦，收个尾就早点歇着，本喵可不陪你熬夜。",
+      ],
+      lateNight: [
+        "喂，都这么晚了还不睡？本喵眼睛都要睁不开啦…",
+        "夜深了，早点休息哦，明天的事明天再说。",
+      ],
+      celebrate: [
+        "勉勉强强夸你一句吧——干得漂亮，零食我收下咯！",
+        "喵呜！居然真搞定了，本喵大发慈悲给你鼓个掌~",
+        "这颗零食闻起来不错嘛，再接再厉哦。",
+      ],
+      petted: [
+        "哼，只能摸两下哦…下不为例。",
+        "呼噜呼噜…才、才不是因为舒服才发出声音的！",
+        "手还挺暖和的嘛，那就准你多顺一会儿毛。",
+      ],
+      easterEgg: [
+        "好了好了，毛都要撸秃了…不过看在你这么努力的份上准你再摸一下！",
+        "喵呀！别一直戳我肚皮啦——真是拿你没办法。",
+      ],
+      pickedUp: [
+        "喂喂！放本喵下来，形象都要没啦！",
+        "拎、拎猫后颈犯规啊！轻点放我回去~",
+      ],
+      listening: ["耳朵动了一下…姑且听听你要记什么。"],
+      snoozing: ["别吵，本喵进入省电打盹模式了… zZz"],
+    },
+  },
+
+  capybara_mochi: {
+    id: "capybara_mochi",
+    defaultName: "卡皮团子",
+    speciesLabel: "温泉水豚",
+    personalityTag: "佛系降温型",
+    tagline: "情绪极其稳定的慢哲学大师，头顶稳稳顶着小橘子，专治高压忙碌日",
+    unlockPrice: PET_UNLOCK_PRICES.capybara_mochi,
+    accentColor: "#6B7C6E",
+    defaultFacing: "left",
+    visibleBottomRatio: 0.91,
+    sprites: {
+      idle: "/pets/capybara-mochi/idle.png",
+      snoozing: "/pets/capybara-mochi/snoozing.png",
+      celebrating: "/pets/capybara-mochi/celebrating.png",
+      listening: "/pets/capybara-mochi/listening.png",
+    },
+    physics: {
+      breatheDuration: 4.4,
+      jumpHeight: -14,
+      walkSpeedFactor: 0.55,
+      roamIntervalMs: 13500,
+      autoSnoozeChance: 0.32,
+      easterEggClicks: 4,
+    },
+    accessoryAnchors: {
+      // Head accessories offset beside the ear so they NEVER cover the iconic tangerine!
+      idle: {
+        sprout: { left: 60, top: 38 },
+        sunglasses: { left: 40, top: 51 },
+        scarf: { left: 44, top: 72 },
+        coffee: { left: 16, top: 82 },
+        nightcap: { left: 61, top: 38 },
+        bowtie: { left: 42, top: 70 },
+      },
+      celebrating: {
+        sprout: { left: 64, top: 30 },
+        sunglasses: { left: 47, top: 41 },
+        scarf: { left: 47, top: 59 },
+        coffee: { left: 82, top: 56 },
+        nightcap: { left: 64, top: 30 },
+        bowtie: { left: 47, top: 57 },
+      },
+      listening: {
+        sprout: { left: 59, top: 44 },
+        sunglasses: { left: 40, top: 57 },
+        scarf: { left: 42, top: 75 },
+        coffee: { left: 14, top: 84 },
+        nightcap: { left: 60, top: 44 },
+        bowtie: { left: 41, top: 73 },
+      },
+    },
+    supportedAccessories: ALL_ACCESSORIES,
+    lines: {
+      morning: [
+        "早安，小橘子顶稳了，今天也一件一件慢慢来就好。",
+        "晨光温和，深呼吸一口，节奏一直都在你手里。",
+      ],
+      afternoon: [
+        "午后微暖，越急的事越适合放缓半拍，自然就顺了。",
+        "泡温泉般的心情分你一半，先喝口水歇歇肩。",
+      ],
+      evening: [
+        "傍晚到了，今天已经推进得很稳，给自己松松绑吧。",
+        "不慌不忙又是一天，剩下的交给明天的晨光就好。",
+      ],
+      lateNight: [
+        "夜深啦，早点休息哦，小橘子也准备下班了。",
+        "把念头放下，安心睡一觉，明天醒来都会更清晰。",
+      ],
+      celebrate: [
+        "嗯，稳稳搞定。头顶的小橘子都开心得弹起来了。",
+        "不疾不徐，又收工一件，收下这颗晨光零食~",
+        "漂亮，平静而有力量的推进，最让人安心了。",
+      ],
+      petted: [
+        "嗯…情绪很稳定，被你摸得更松弛了。",
+        "慢慢摸，不着急，小橘子不会掉的。",
+        "感受到了你的温度，送你一份淡淡的橘子香。",
+      ],
+      easterEgg: [
+        "稳住，头顶的小橘子还没掉，天塌不下来。",
+        "深呼吸…你看，不管戳多少下，卡皮团子都稳如泰山。",
+      ],
+      pickedUp: [
+        "哦，升空了…视野还挺开阔，心情依然很平静。",
+        "悬在半空也没关系，小橘子还在头顶就好。",
+      ],
+      listening: ["静静听着呢，你慢慢说…"],
+      snoozing: ["去角落泡一会儿隐形温泉… zZz"],
+    },
+  },
 };
 
-export const DEFAULT_PET_ID = "shiba_mochi";
+export const DEFAULT_PET_ID: PetId = "shiba_mochi";
 
 export function getPetDefinition(id?: string): PetDefinition {
-  if (id && PET_REGISTRY[id]) {
-    return PET_REGISTRY[id];
+  if (id && id in PET_REGISTRY) {
+    return PET_REGISTRY[id as PetId];
   }
   return PET_REGISTRY[DEFAULT_PET_ID];
 }

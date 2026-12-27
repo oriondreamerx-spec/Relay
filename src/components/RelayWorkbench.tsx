@@ -12,6 +12,7 @@ import type {
 import { getSupabaseBrowser } from "@/lib/supabase/client";
 import {
   BEIJING_TIMEZONE,
+  calcDaysSince,
   formatTimeHM,
   getBeijingDateStr,
   isSameDayInTimezone,
@@ -317,10 +318,54 @@ export function RelayWorkbench() {
       }
       await fetchWorkspace();
       if (nextStatus === "done") {
+        // Tiered Morning Snack reward:
+        // - Completing all remaining tasks of a Matter: +5 snacks
+        // - Completing waiting > 3d or stagnant > 3d task: +3 luxury snacks
+        // - Normal task completion: +1 snack
+        let snackAmount = 1;
+        let tier: "normal" | "luxury" | "matter" = "normal";
+        let reason = "完成任务";
+        let celebrateTitle = task.title;
+
+        if (task.matter_id) {
+          const siblingTasks = data.tasks.filter(
+            (t) => t.matter_id === task.matter_id && t.status !== "archived"
+          );
+          const remainingOpen = siblingTasks.filter(
+            (t) => t.id !== task.id && t.status !== "done"
+          );
+          if (siblingTasks.length > 0 && remainingOpen.length === 0) {
+            snackAmount = 5;
+            tier = "matter";
+            reason = "完结整个事项";
+            const matterObj = data.matters.find((m) => m.id === task.matter_id);
+            if (matterObj?.title) celebrateTitle = matterObj.title;
+          }
+        }
+
+        if (tier === "normal") {
+          const waitDays =
+            task.status === "waiting"
+              ? calcDaysSince(task.waiting_since || task.first_seen_date)
+              : 0;
+          const stagnantDays = calcDaysSince(task.first_seen_date);
+          if (waitDays > 3 || stagnantDays > 3) {
+            snackAmount = 3;
+            tier = "luxury";
+            reason = "清掉超期/滞留旧账";
+          }
+        }
+
         petCelebrateSeq.current += 1;
         setPetCelebrate({
           seq: petCelebrateSeq.current,
-          payload: { taskTitle: task.title, side: "left" },
+          payload: {
+            taskTitle: celebrateTitle,
+            side: "left",
+            snackAmount,
+            tier,
+            reason,
+          },
         });
       }
       flashCards(["card-today-focus"]);

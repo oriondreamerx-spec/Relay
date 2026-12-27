@@ -24,7 +24,7 @@ function resolveSpriteKey(state: PetRenderProps["state"]): PetSpriteKey {
 
 /**
  * 透明底插画贴图（Sprite）+ Framer Motion 物理果冻动效渲染器
- * - 通用配置式引擎：V2 仅需在 PetRegistry 中新增 sprites 目录即可接入橘猫/水豚等新角色
+ * - 通用配置式引擎：支持柴团子 / 橘团子 / 卡皮团子各自独立的呼吸周期、跳跃高度与饰品锚点
  * - 所有形变以 transformOrigin: 'bottom center' 为锚点
  * - 贴合透明底轮廓渲染淡金色晨光外光晕 + 柔和立体投影
  */
@@ -35,8 +35,9 @@ export function PetSpriteRenderer({
   facing,
   lightMood,
   size = 104,
+  celebrationTier = "normal",
 }: PetRenderProps) {
-  // Preload all 4 state sprites so transitions are instantaneous without flicker
+  // Preload all 4 state sprites of active pet for zero-flicker transitions
   useEffect(() => {
     if (typeof window === "undefined") return;
     Object.values(pet.sprites).forEach((src) => {
@@ -56,21 +57,23 @@ export function PetSpriteRenderer({
   const isPetted = state === "petted";
   const isEasterEgg = state === "easter_egg";
 
-  // Horizontal mirror flip only on directional sprites (idle / walking / picked_up)
-  const shouldFlip =
-    (spriteKey === "idle") && facing !== pet.defaultFacing;
+  // Horizontal mirror flip on directional sprites (idle / walking / picked_up)
+  const shouldFlip = spriteKey === "idle" && facing !== pet.defaultFacing;
   const directionScaleX = shouldFlip ? -1 : 1;
+
+  const { breatheDuration, jumpHeight, walkSpeedFactor } = pet.physics;
+  const walkStepDuration = Math.max(0.38, Math.min(0.68, 0.44 / walkSpeedFactor));
 
   // Jelly physics animation anchored at bottom center
   const jellyAnimate: TargetAndTransition = (() => {
     if (isSnoozing) {
       return {
         scaleY: [1, 1.022, 1],
-        scaleX: [1, 0.985, 1],
+        scaleX: [1, 0.986, 1],
         y: 0,
         rotate: 0,
         transition: {
-          duration: 4.2,
+          duration: breatheDuration + 1.0,
           repeat: Infinity,
           ease: "easeInOut",
         },
@@ -83,7 +86,7 @@ export function PetSpriteRenderer({
         scaleX: [1, 0.96, 1.04, 1],
         scaleY: [1, 1.05, 0.95, 1],
         transition: {
-          duration: 0.44,
+          duration: walkStepDuration,
           repeat: Infinity,
           ease: "easeInOut",
         },
@@ -103,18 +106,37 @@ export function PetSpriteRenderer({
     }
     if (isCelebrating) {
       return {
-        y: [0, -22, 0],
+        y: [0, jumpHeight, 0],
         scaleX: [1, 0.92, 1.08, 1],
         scaleY: [1, 1.1, 0.92, 1],
         rotate: [-2, 2, -2],
         transition: {
-          duration: 0.88,
+          duration: pet.id === "capybara_mochi" ? 1.05 : 0.88,
           repeat: Infinity,
           ease: "easeInOut",
         },
       };
     }
     if (isEasterEgg) {
+      // Capybara stays adorably zen while gently bouncing; shiba/cat do a playful wiggle/roll
+      if (pet.id === "capybara_mochi") {
+        return {
+          y: [0, -10, 0, -6, 0],
+          scaleX: [1, 1.07, 0.96, 1.04, 1],
+          scaleY: [1, 0.93, 1.05, 0.97, 1],
+          rotate: [-2, 2, -1, 0],
+          transition: { duration: 1.0, ease: "easeInOut" },
+        };
+      }
+      if (pet.id === "orange_cat_mochi") {
+        return {
+          y: [0, -12, 0],
+          rotate: [0, -10, 10, -6, 0],
+          scaleX: [1, 1.12, 0.94, 1],
+          scaleY: [1, 0.88, 1.06, 1],
+          transition: { duration: 0.85, ease: "easeOut" },
+        };
+      }
       return {
         rotate: [0, 360],
         y: [0, -18, 2, 0],
@@ -131,9 +153,9 @@ export function PetSpriteRenderer({
         scaleX: 0.9,
         scaleY: 1.12,
         y: -2,
-        rotate: [-2.5, 2.5, -2.5],
+        rotate: pet.id === "capybara_mochi" ? [-1, 1, -1] : [-2.5, 2.5, -2.5],
         transition: {
-          rotate: { duration: 1.1, repeat: Infinity, ease: "easeInOut" },
+          rotate: { duration: 1.2, repeat: Infinity, ease: "easeInOut" },
           scaleX: { type: "spring", stiffness: 280, damping: 18 },
           scaleY: { type: "spring", stiffness: 280, damping: 18 },
         },
@@ -141,25 +163,26 @@ export function PetSpriteRenderer({
     }
     if (isListening) {
       return {
-        scaleY: [1, 1.025, 1],
+        scaleY: [1, 1.024, 1],
         scaleX: [1, 0.985, 1],
         y: 0,
         rotate: 0,
         transition: {
-          duration: 2.6,
+          duration: Math.max(2.6, breatheDuration - 0.4),
           repeat: Infinity,
           ease: "easeInOut",
         },
       };
     }
-    // idle: soft 3.2s jelly breathing
+    // idle: personality-tuned jelly breathing
     return {
       scaleY: [1, 1.035, 1],
       scaleX: [1, 0.975, 1],
       y: 0,
       rotate: 0,
       transition: {
-        duration: lightMood === "afternoon" ? 3.8 : 3.2,
+        duration:
+          lightMood === "afternoon" ? breatheDuration + 0.5 : breatheDuration,
         repeat: Infinity,
         ease: "easeInOut",
       },
@@ -168,11 +191,13 @@ export function PetSpriteRenderer({
 
   const haloFilter =
     lightMood === "evening"
-      ? "drop-shadow(0 0 16px rgba(244, 184, 114, 0.46)) drop-shadow(0 6px 8px rgba(140, 90, 60, 0.16))"
-      : "drop-shadow(0 0 14px rgba(244, 184, 114, 0.38)) drop-shadow(0 6px 8px rgba(140, 90, 60, 0.14))";
+      ? "drop-shadow(0 0 15px rgba(244, 184, 114, 0.44)) drop-shadow(0 6px 8px rgba(140, 90, 60, 0.16))"
+      : "drop-shadow(0 0 14px rgba(244, 184, 114, 0.36)) drop-shadow(0 6px 8px rgba(140, 90, 60, 0.14))";
 
   const anchor = !isSnoozing ? pet.accessoryAnchors[spriteKey] : undefined;
   const accessoryScale = size / 104;
+  const isGrandCelebrate =
+    isCelebrating && (celebrationTier === "luxury" || celebrationTier === "matter");
 
   return (
     <div
@@ -181,7 +206,7 @@ export function PetSpriteRenderer({
     >
       {/* Snoozing: warm brown zZz floating at top-right */}
       {isSnoozing && (
-        <div className="pointer-events-none absolute top-[12%] right-[6%] flex items-end gap-0.5 z-20">
+        <div className="pointer-events-none absolute top-[18%] right-[6%] flex items-end gap-0.5 z-20">
           {[
             { label: "z", delay: 0, cls: "text-[10px]" },
             { label: "Z", delay: 0.55, cls: "text-[13px]" },
@@ -211,7 +236,7 @@ export function PetSpriteRenderer({
 
       {/* Petted / Easter Egg: 3 warm terracotta (#D46A43) hearts */}
       {(isPetted || isEasterEgg) && (
-        <div className="pointer-events-none absolute top-[4%] inset-x-0 flex justify-center gap-1.5 z-20">
+        <div className="pointer-events-none absolute top-[6%] inset-x-0 flex justify-center gap-1.5 z-20">
           {[
             { delay: 0, dx: -10, sz: 13 },
             { delay: 0.15, dx: 2, sz: 15 },
@@ -240,31 +265,31 @@ export function PetSpriteRenderer({
         </div>
       )}
 
-      {/* Celebrating: biscuit & golden stardust */}
+      {/* Celebrating: biscuit & golden stardust (extra golden burst on luxury/matter tier!) */}
       {isCelebrating && (
-        <div className="pointer-events-none absolute -top-2 inset-x-0 flex items-center justify-center gap-1.5 z-20">
+        <div className="pointer-events-none absolute -top-1 inset-x-0 flex items-center justify-center gap-1.5 z-20">
           <motion.span
             initial={{ opacity: 0, y: 6, scale: 0.5 }}
             animate={{
               opacity: [0, 1, 0],
-              y: [6, -12, -20],
-              x: [-2, -10],
-              scale: [0.5, 1.1, 0.6],
+              y: [6, -14, -24],
+              x: [-2, -14],
+              scale: [0.5, isGrandCelebrate ? 1.35 : 1.1, 0.6],
             }}
-            transition={{ duration: 1.1, repeat: Infinity, ease: "easeOut" }}
-            className="text-[11px] text-[#E5A24B]"
+            transition={{ duration: 1.05, repeat: Infinity, ease: "easeOut" }}
+            className="text-[12px] text-[#E5A24B]"
           >
             ✦
           </motion.span>
           <motion.svg
-            width="18"
-            height="18"
+            width={isGrandCelebrate ? 21 : 18}
+            height={isGrandCelebrate ? 21 : 18}
             viewBox="0 0 20 20"
             initial={{ opacity: 0, y: 8, scale: 0.6 }}
             animate={{
               opacity: [0, 1, 1, 0],
-              y: [8, -10, -14, 0],
-              scale: [0.6, 1.12, 1, 0.5],
+              y: [8, -12, -16, 0],
+              scale: [0.6, 1.15, 1, 0.5],
               rotate: [-10, 14, -6],
             }}
             transition={{ duration: 1.15, repeat: Infinity, ease: "easeOut" }}
@@ -273,7 +298,7 @@ export function PetSpriteRenderer({
               cx="10"
               cy="10"
               r="7.5"
-              fill="#F4C784"
+              fill={isGrandCelebrate ? "#F6C86E" : "#F4C784"}
               stroke="#8C5A3C"
               strokeWidth="1.2"
             />
@@ -285,20 +310,39 @@ export function PetSpriteRenderer({
             initial={{ opacity: 0, y: 6, scale: 0.5 }}
             animate={{
               opacity: [0, 1, 0],
-              y: [6, -14, -22],
-              x: [2, 10],
-              scale: [0.5, 1.1, 0.6],
+              y: [6, -16, -26],
+              x: [2, 14],
+              scale: [0.5, isGrandCelebrate ? 1.3 : 1.1, 0.6],
             }}
             transition={{
-              duration: 1.1,
-              delay: 0.3,
+              duration: 1.05,
+              delay: 0.28,
               repeat: Infinity,
               ease: "easeOut",
             }}
-            className="text-[10px] text-[#D46A43]"
+            className="text-[11px] text-[#D46A43]"
           >
             ✦
           </motion.span>
+          {isGrandCelebrate && (
+            <motion.span
+              initial={{ opacity: 0, y: 10, scale: 0.5 }}
+              animate={{
+                opacity: [0, 1, 0],
+                y: [10, -20, -32],
+                scale: [0.6, 1.2, 0.7],
+              }}
+              transition={{
+                duration: 1.2,
+                delay: 0.15,
+                repeat: Infinity,
+                ease: "easeOut",
+              }}
+              className="absolute -top-3 text-[12px] text-[#E5A24B]"
+            >
+              ✦
+            </motion.span>
+          )}
         </div>
       )}
 
@@ -318,13 +362,13 @@ export function PetSpriteRenderer({
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={spriteSrc}
-            alt={pet.name}
+            alt={pet.defaultName}
             draggable={false}
             className="w-full h-full object-contain select-none pointer-events-none"
             style={{ filter: haloFilter }}
           />
 
-          {/* Lightweight SVG accessories anchored by percentage (auto-hidden while snoozing) */}
+          {/* 1. Sprout (free) */}
           {anchor && accessory === "sprout" && (
             <motion.svg
               width={24 * accessoryScale}
@@ -361,6 +405,7 @@ export function PetSpriteRenderer({
             </motion.svg>
           )}
 
+          {/* 2. Sunglasses (free) */}
           {anchor && accessory === "sunglasses" && (
             <svg
               width={36 * accessoryScale}
@@ -423,6 +468,7 @@ export function PetSpriteRenderer({
             </svg>
           )}
 
+          {/* 3. Warm Red Scarf (free) */}
           {anchor && accessory === "scarf" && (
             <svg
               width={46 * accessoryScale}
@@ -455,6 +501,161 @@ export function PetSpriteRenderer({
                 strokeWidth="1.3"
                 strokeDasharray="3 3"
                 opacity="0.72"
+              />
+            </svg>
+          )}
+
+          {/* 4. Mini Pour-Over Coffee Mug (6 snacks) */}
+          {anchor && accessory === "coffee" && (
+            <svg
+              width={22 * accessoryScale}
+              height={24 * accessoryScale}
+              viewBox="0 0 26 28"
+              className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 overflow-visible"
+              style={{
+                left: `${anchor.coffee.left}%`,
+                top: `${anchor.coffee.top}%`,
+              }}
+            >
+              {/* Gentle steam */}
+              <motion.path
+                d="M 9 6 Q 7.5 3.5 9.5 1.5"
+                fill="none"
+                stroke="#8C5A3C"
+                strokeWidth="1.2"
+                strokeLinecap="round"
+                animate={{ opacity: [0.25, 0.7, 0.25], y: [0, -2, 0] }}
+                transition={{ duration: 2.2, repeat: Infinity }}
+              />
+              <motion.path
+                d="M 14 6.5 Q 15.5 4 13.5 2"
+                fill="none"
+                stroke="#8C5A3C"
+                strokeWidth="1.2"
+                strokeLinecap="round"
+                animate={{ opacity: [0.25, 0.65, 0.25], y: [0, -2, 0] }}
+                transition={{ duration: 2.2, delay: 0.5, repeat: Infinity }}
+              />
+              {/* Cup handle */}
+              <path
+                d="M 18 12.5 C 22.5 12.5, 22.5 19.5, 18 19.5"
+                fill="none"
+                stroke="#8C5A3C"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              />
+              {/* Cup body */}
+              <rect
+                x="4"
+                y="9.5"
+                width="14.5"
+                height="13.5"
+                rx="3.8"
+                fill="#FFFDF9"
+                stroke="#8C5A3C"
+                strokeWidth="1.6"
+              />
+              {/* Warm coffee sleeve */}
+              <rect
+                x="4.8"
+                y="14"
+                width="12.9"
+                height="4.8"
+                rx="1.2"
+                fill="#E5A24B"
+                opacity="0.82"
+              />
+              <ellipse
+                cx="11.2"
+                cy="10"
+                rx="6.2"
+                ry="1.8"
+                fill="#8C5A3C"
+              />
+            </svg>
+          )}
+
+          {/* 5. Starry Nightcap (8 snacks) */}
+          {anchor && accessory === "nightcap" && (
+            <svg
+              width={32 * accessoryScale}
+              height={24 * accessoryScale}
+              viewBox="0 0 38 28"
+              className="pointer-events-none absolute -translate-x-1/2 -translate-y-full overflow-visible"
+              style={{
+                left: `${anchor.nightcap.left}%`,
+                top: `${anchor.nightcap.top}%`,
+              }}
+            >
+              {/* Soft tilted cap */}
+              <path
+                d="M 6 22 C 8 9, 20 4, 30 9 C 24 12, 23 17, 25 22 Z"
+                fill="#6C6287"
+                stroke="#4F4668"
+                strokeWidth="1.5"
+                strokeLinejoin="round"
+              />
+              {/* Brim */}
+              <rect
+                x="4.5"
+                y="20.5"
+                width="21.5"
+                height="5"
+                rx="2.5"
+                fill="#FFF8EC"
+                stroke="#8C5A3C"
+                strokeWidth="1.3"
+              />
+              {/* Pom-pom */}
+              <circle
+                cx="31.5"
+                cy="9.5"
+                r="3.2"
+                fill="#FFF8EC"
+                stroke="#8C5A3C"
+                strokeWidth="1.2"
+              />
+              {/* Tiny golden star */}
+              <path
+                d="M 16 11 L 17 13.4 L 19.5 13.7 L 17.6 15.2 L 18.2 17.6 L 16 16.3 L 13.8 17.6 L 14.4 15.2 L 12.5 13.7 L 15 13.4 Z"
+                fill="#F4C784"
+              />
+            </svg>
+          )}
+
+          {/* 6. Worker's Red Bowtie (10 snacks) */}
+          {anchor && accessory === "bowtie" && (
+            <svg
+              width={28 * accessoryScale}
+              height={16 * accessoryScale}
+              viewBox="0 0 34 18"
+              className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
+              style={{
+                left: `${anchor.bowtie.left}%`,
+                top: `${anchor.bowtie.top}%`,
+              }}
+            >
+              <path
+                d="M 16 9 L 4 3.5 C 2.5 6.5, 2.5 11.5, 4 14.5 Z"
+                fill="#D46A43"
+                stroke="#8C5A3C"
+                strokeWidth="1.4"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M 18 9 L 30 3.5 C 31.5 6.5, 31.5 11.5, 30 14.5 Z"
+                fill="#D46A43"
+                stroke="#8C5A3C"
+                strokeWidth="1.4"
+                strokeLinejoin="round"
+              />
+              <circle
+                cx="17"
+                cy="9"
+                r="3.2"
+                fill="#C45C37"
+                stroke="#8C5A3C"
+                strokeWidth="1.3"
               />
             </svg>
           )}
