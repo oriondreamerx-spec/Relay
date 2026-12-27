@@ -52,10 +52,23 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
 
     private func setupModifierComboMonitor() {
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self = self else { return event }
+            // During Push-to-Talk recording, pressing ANY non-modifier key cancels voice cleanly
+            // and swallows the key so Cmd+C / Cmd+W / Cmd+R / Cmd+Q / Cmd+Esc won't fire!
+            if self.isSpeechRunning && self.isPushToTalkMode {
+                DispatchQueue.main.async {
+                    self.stopNativeSpeech(emitFinal: false)
+                    self.webView?.evaluateJavaScript(
+                        "window.__dawnCancelVoice && window.__dawnCancelVoice();",
+                        completionHandler: nil
+                    )
+                }
+                return nil
+            }
             let mods = event.modifierFlags.intersection([.command, .option, .control])
             if !mods.isEmpty {
                 DispatchQueue.main.async {
-                    self?.webView?.evaluateJavaScript(
+                    self.webView?.evaluateJavaScript(
                         "window.__dawnCancelHold && window.__dawnCancelHold();",
                         completionHandler: nil
                     )

@@ -92,8 +92,9 @@ export function ShortcutSettingsModal({
         return;
       }
 
-      // Any other key pressed while holding trigger -> combo shortcut (e.g. Cmd+C), cancel hold!
-      if (phaseRef.current === "arming") {
+      // Any other key pressed while holding trigger -> combo shortcut (arming) or cancel voice (active)
+      if (phaseRef.current === "arming" || phaseRef.current === "active") {
+        e.preventDefault();
         clearTimers();
         setPhase("cancelled");
         resetTimerRef.current = setTimeout(() => setPhase("idle"), 1100);
@@ -270,7 +271,7 @@ export function ShortcutSettingsModal({
                       })}
                     </div>
                     <p className="text-[11.5px] text-[#9A9084]">
-                      {activeKeyOption.hint} · 组合键（如 ⌘C / ⌘V / ⌘K）会自动避让，不会误触发
+                      {activeKeyOption.hint} · 组合键（如 ⌘C / ⌘V / ⌘K）自动避让，语音中按任意其他键可立即取消
                     </p>
                   </div>
 
@@ -375,7 +376,7 @@ export function ShortcutSettingsModal({
                           {testPhase === "active" &&
                             `语音已开启！松开 ${activeKeyOption.symbol} 即${
                               settings.releaseAction === "send" ? "发送" : "填入"
-                            }`}
+                            }，按任意其他键取消`}
                           {testPhase === "released" &&
                             `已松手 → ${
                               settings.releaseAction === "send"
@@ -383,7 +384,7 @@ export function ShortcutSettingsModal({
                                 : "触发填入输入框"
                             }`}
                           {testPhase === "cancelled" &&
-                            "检测到组合键或 Esc，已自动避让"}
+                            "已取消语音 / 自动避让组合键"}
                         </span>
                       </div>
                       <span className="tabular text-[11px] opacity-70 shrink-0">

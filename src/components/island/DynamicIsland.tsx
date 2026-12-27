@@ -1171,8 +1171,29 @@ export function DynamicIsland({
       }
     };
 
-    const win = window as unknown as { __dawnCancelHold?: () => void };
+    const cancelVoiceRecording = () => {
+      if (pttHoldTimerRef.current) {
+        clearTimeout(pttHoldTimerRef.current);
+        pttHoldTimerRef.current = null;
+      }
+      const wasRecording =
+        pttStateRef.current === "recording" || mode === "listening";
+      voiceTranscriptRef.current = "";
+      stopSpeechRecognition();
+      setVoiceText("");
+      pttStateRef.current = "cancelled";
+      setMode("idle");
+      if (wasRecording) {
+        onNotify("已取消语音输入");
+      }
+    };
+
+    const win = window as unknown as {
+      __dawnCancelHold?: () => void;
+      __dawnCancelVoice?: () => void;
+    };
     win.__dawnCancelHold = cancelArming;
+    win.__dawnCancelVoice = cancelVoiceRecording;
 
     if (!shortcutSettings.voiceEnabled || suspendVoiceShortcut) {
       if (pttStateRef.current === "arming") {
@@ -1181,19 +1202,13 @@ export function DynamicIsland({
       }
       return () => {
         delete win.__dawnCancelHold;
+        delete win.__dawnCancelVoice;
       };
     }
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        if (pttStateRef.current === "arming") {
-          cancelArming();
-          pttStateRef.current = "idle";
-        }
-        return;
-      }
-
       const isTrigger = matchesVoiceShortcutKey(e, shortcutSettings.voiceKey);
+
       if (isTrigger) {
         if (e.repeat) return;
         if (hasConflictingModifier(e, shortcutSettings.voiceKey)) return;
@@ -1209,7 +1224,15 @@ export function DynamicIsland({
         return;
       }
 
-      // Any other key pressed while holding trigger -> user is pressing a combo (e.g. Cmd+C, Cmd+K)
+      // While Push-to-Talk is actively recording: pressing ANY other key cancels voice cleanly
+      if (pttStateRef.current === "recording") {
+        e.preventDefault();
+        e.stopPropagation();
+        cancelVoiceRecording();
+        return;
+      }
+
+      // While arming: any other key means user is pressing a combo (e.g. Cmd+C, Cmd+K), cancel hold
       if (pttStateRef.current === "arming") {
         cancelArming();
       }
@@ -1248,6 +1271,7 @@ export function DynamicIsland({
 
     return () => {
       delete win.__dawnCancelHold;
+      delete win.__dawnCancelVoice;
       if (pttHoldTimerRef.current) {
         clearTimeout(pttHoldTimerRef.current);
         pttHoldTimerRef.current = null;
@@ -1262,8 +1286,10 @@ export function DynamicIsland({
     shortcutSettings.holdDelayMs,
     suspendVoiceShortcut,
     mode,
+    onNotify,
     startVoiceCapture,
     finishPushToTalk,
+    stopSpeechRecognition,
   ]);
 
   const handleConfirmVoiceSend = useCallback(() => {
@@ -2098,7 +2124,7 @@ export function DynamicIsland({
                     onClick={collapseToIdle}
                     className="text-[11px] text-white/50 hover:text-white cursor-pointer"
                   >
-                    {isPushToTalk ? "Esc 取消" : "取消"}
+                    {isPushToTalk ? "任意键取消" : "取消"}
                   </button>
                 </div>
               </motion.div>
