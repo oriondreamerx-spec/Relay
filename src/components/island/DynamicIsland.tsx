@@ -22,6 +22,7 @@ import {
   matchesVoiceShortcutKey,
   type ShortcutSettings,
 } from "@/lib/shortcuts";
+import { usePetOptional } from "@/components/pet/PetContext";
 
 export type IslandMode = "idle" | "expanded" | "listening" | "ping" | "undo";
 
@@ -308,6 +309,25 @@ export function DynamicIsland({
   );
 
   const isQueueBusy = Boolean(processingItem) || queuedItems.length > 0;
+  const pet = usePetOptional();
+
+  // Remote echo with top Shiba Mochi pet: expanded / voice listening / ping / AI thinking
+  useEffect(() => {
+    if (!pet) return;
+    const active =
+      mode === "expanded" ||
+      mode === "listening" ||
+      mode === "ping" ||
+      isQueueBusy ||
+      suggestingFocus;
+    pet.setIslandListening(active);
+  }, [pet, mode, isQueueBusy, suggestingFocus]);
+
+  useEffect(() => {
+    return () => {
+      pet?.setIslandListening(false);
+    };
+  }, [pet]);
   const activeBatchTotal =
     doneItems.length + (processingItem ? 1 : 0) + queuedItems.length;
   const currentStepIndex = Math.min(

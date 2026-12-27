@@ -42,6 +42,8 @@ import {
   type PingIslandRequest,
 } from "@/components/island/DynamicIsland";
 import { MobileCopilot } from "@/components/mobile/MobileCopilot";
+import { PetProvider } from "@/components/pet/PetContext";
+import type { PetCelebratePayload } from "@/components/pet/types";
 
 type ActiveView = "overview" | "waiting" | "matters" | "people";
 
@@ -100,6 +102,13 @@ export function RelayWorkbench() {
   const [externalResult, setExternalResult] =
     useState<ExternalIslandResult | null>(null);
   const islandReqSeq = useRef(0);
+
+  // Pet celebrate trigger (on task completion)
+  const [petCelebrate, setPetCelebrate] = useState<{
+    seq: number;
+    payload: PetCelebratePayload;
+  } | null>(null);
+  const petCelebrateSeq = useRef(0);
 
   // Warm card highlight pulse
   const [flashingCards, setFlashingCards] = useState<Set<string>>(
@@ -304,7 +313,14 @@ export function RelayWorkbench() {
         return;
       }
       await fetchWorkspace();
-      flashCards(["card-today-ring"]);
+      if (nextStatus === "done") {
+        petCelebrateSeq.current += 1;
+        setPetCelebrate({
+          seq: petCelebrateSeq.current,
+          payload: { taskTitle: task.title, side: "left" },
+        });
+      }
+      flashCards(["card-today-focus"]);
       triggerIslandResult(
         nextStatus === "done"
           ? `已完成「${task.title}」`
@@ -413,7 +429,7 @@ export function RelayWorkbench() {
     async (res: StreamApiResponse) => {
       setStreamEventCount((c) => c + 1);
       await fetchWorkspace();
-      const toFlash: string[] = ["card-today-ring"];
+      const toFlash: string[] = [];
       const views = res.affected_views ?? [];
       if (views.includes("today") || views.length === 0) {
         toFlash.push("card-today-focus");
@@ -429,7 +445,7 @@ export function RelayWorkbench() {
   const handleFocusSuggested = useCallback(
     async (count: number) => {
       await fetchWorkspace();
-      flashCards(["card-today-focus", "card-today-ring"]);
+      flashCards(["card-today-focus"]);
       triggerIslandResult(`已为你选定 ${count} 项今日焦点`);
     },
     [fetchWorkspace, flashCards, triggerIslandResult]
@@ -514,7 +530,13 @@ export function RelayWorkbench() {
   ];
 
   return (
-    <>
+    <PetProvider
+      lightMood={lightMood}
+      serverDate={data.serverDate}
+      todayDone={todayDone}
+      todayTotal={todayTotal}
+      externalCelebrate={petCelebrate}
+    >
       {/* Offline Banner */}
       {isOffline && (
         <div className="fixed top-0 inset-x-0 z-[80] h-[28px] px-4 flex items-center justify-center gap-2 text-[11.5px] bg-[#FBEFE9] border-b border-[#D46A43]/30 text-[#D46A43]">
@@ -837,6 +859,6 @@ export function RelayWorkbench() {
           {miniToast}
         </div>
       )}
-    </>
+    </PetProvider>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   ClarificationOption,
   Matter,
@@ -12,6 +12,9 @@ import type {
 import { calcDaysSince, formatTimeHM, isSameDayInTimezone } from "@/lib/date";
 import { burstSparkles } from "@/lib/morandi";
 import { DawnLogo } from "@/components/brand/DawnLogo";
+import { usePetOptional } from "@/components/pet/PetContext";
+import { PetRoamingStage } from "@/components/pet/PetRoamingStage";
+import type { WaitingReminderTarget } from "@/components/pet/types";
 
 interface MobileCopilotProps {
   tasks: Task[];
@@ -92,6 +95,29 @@ export function MobileCopilot({
 
   const matterMap = new Map(matters.map((m) => [m.id, m.title]));
   const personMap = new Map(people.map((p) => [p.id, p.name]));
+  const pet = usePetOptional();
+
+  // Sync mobile Dynamic Island activity to compact Shiba Mochi pet
+  useEffect(() => {
+    if (!pet) return;
+    const active =
+      islandState === "voice" ||
+      islandState === "thinking" ||
+      Boolean(mobilePing);
+    pet.setIslandListening(active);
+  }, [pet, islandState, mobilePing]);
+
+  const overdueWaiting = useMemo<WaitingReminderTarget[]>(() => {
+    return tasks
+      .filter((t) => t.status === "waiting")
+      .map((t) => ({
+        task: t,
+        personName: t.person_id ? personMap.get(t.person_id) || "相关方" : "相关方",
+        days: calcDaysSince(t.waiting_since || t.first_seen_date),
+      }))
+      .filter((item) => item.days > 3);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tasks, people]);
 
   const flashIsland = (
     next: TopIslandState,
@@ -336,6 +362,13 @@ export function MobileCopilot({
 
       {/* Main Content */}
       <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden">
+        {/* Compact Mobile Pet: quietly perched on top-right edge without blocking touch targets */}
+        <PetRoamingStage
+          compact
+          overdueWaiting={overdueWaiting}
+          onOpenPing={(t, name) => void openMobilePing(t, name, "polite")}
+          className={tab === "board" ? "!top-[52px]" : "!top-1.5"}
+        />
         {tab === "stream" ? (
           <>
             <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">

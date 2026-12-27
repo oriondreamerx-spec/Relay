@@ -1,8 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import type { Matter, Person, Task } from "@/types/relay";
+import { PetRoamingStage } from "@/components/pet/PetRoamingStage";
+import type { WaitingReminderTarget } from "@/components/pet/types";
 import {
   calcDaysSince,
   formatCompactTaskTime,
@@ -68,6 +70,30 @@ export function OverviewView({
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
   const [creatingMatter, setCreatingMatter] = useState(false);
 
+  const heroStageRef = useRef<HTMLDivElement>(null);
+  const cardsSectionRef = useRef<HTMLElement>(null);
+  const [cardsTopPx, setCardsTopPx] = useState<number>(112);
+
+  useEffect(() => {
+    const updateCardsTop = () => {
+      const container = heroStageRef.current;
+      const cards = cardsSectionRef.current;
+      if (!container || !cards) return;
+      const top = cards.offsetTop;
+      if (top > 0) setCardsTopPx(top);
+    };
+    updateCardsTop();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(updateCardsTop);
+    if (heroStageRef.current) ro.observe(heroStageRef.current);
+    if (cardsSectionRef.current) ro.observe(cardsSectionRef.current);
+    window.addEventListener("resize", updateCardsTop);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", updateCardsTop);
+    };
+  }, []);
+
   const matterMap = new Map(matters.map((m) => [m.id, m.title]));
   const personMap = new Map(people.map((p) => [p.id, p]));
 
@@ -92,12 +118,6 @@ export function OverviewView({
       return 0;
     });
 
-  const doneCount = todayTasks.filter((t) => t.status === "done").length;
-  const totalCount = todayTasks.length;
-  const ratio = totalCount > 0 ? doneCount / totalCount : 1;
-  const circ = 2 * Math.PI * 26;
-  const offset = circ * (1 - ratio);
-
   // Scheduled today (not done)
   const scheduled = todayTasks.filter(
     (t) =>
@@ -116,6 +136,21 @@ export function OverviewView({
   const urgentWaitingCount = allWaiting.filter(
     (t) => calcDaysSince(t.waiting_since || t.first_seen_date) >= 4
   ).length;
+
+  const overdueWaiting = useMemo<WaitingReminderTarget[]>(() => {
+    return allWaiting
+      .map((t) => {
+        const days = calcDaysSince(t.waiting_since || t.first_seen_date);
+        const person = t.person_id ? personMap.get(t.person_id) : null;
+        return {
+          task: t,
+          personName: person?.name || "相关方",
+          days,
+        };
+      })
+      .filter((item) => item.days > 3);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tasks, people]);
 
   // Visible active matters
   const activeMatters = matters.filter((m) => m.status !== "archived");
@@ -218,98 +253,60 @@ export function OverviewView({
 
   return (
     <div>
-      {/* 1. 晨间抬头 + 动态今日闭环 */}
-      <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 mb-9">
-        <div className="space-y-2 max-w-[650px]">
-          <div className="flex items-baseline gap-3.5 flex-wrap">
-            <h1 className="font-serif-journal text-[30px] sm:text-[34px] font-semibold tracking-tight text-[#1F1C18]">
-              {greeting}
-            </h1>
-            <span className="font-serif-journal tabular text-[16px] text-[#9A9084]">
-              {dateLabel}
-            </span>
-          </div>
-          <p className="text-[14.5px] leading-relaxed text-[#635B52]">
-            {scheduled.length > 0 && firstScheduledPhrase ? (
-              <>
-                {firstScheduledPhrase} 有「{scheduled[0].title}」，
-              </>
-            ) : (
-              <>今日暂无固定时间日程，</>
-            )}
-            {urgentWaitingCount > 0 ? (
-              <>
-                另有{" "}
-                <span className="text-[#1F1C18] font-semibold tabular">
-                  {urgentWaitingCount}
-                </span>{" "}
-                件等待超期事项建议顺手戳一下。
-              </>
-            ) : allWaiting.length > 0 ? (
-              <>
-                当前有{" "}
-                <span className="text-[#1F1C18] font-semibold tabular">
-                  {allWaiting.length}
-                </span>{" "}
-                件外部协作与审批正在流转中。
-              </>
-            ) : (
-              <>外部协作顺畅，按自己的节奏推进今日焦点吧。</>
-            )}
-          </p>
-        </div>
+      {/* 1. 晨间抬头 + 无边界破框萌宠漫游层 + 首屏双卡区 */}
+      <div ref={heroStageRef} className="relative">
+        <PetRoamingStage
+          restingTopPx={cardsTopPx}
+          overdueWaiting={overdueWaiting}
+          onOpenPing={onOpenPing}
+        />
 
-        {/* 今日闭环 SVG 进度环 */}
-        <div
-          id="card-today-ring"
-          className={`pebble-card px-5 py-3.5 flex items-center gap-4 self-start sm:self-auto shrink-0 ${
-            flashingCards.has("card-today-ring") ? "flash-warm" : ""
-          }`}
+        <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 mb-9 min-h-[82px]">
+          <div className="space-y-2 max-w-[650px]">
+            <div className="flex items-baseline gap-3.5 flex-wrap">
+              <h1 className="font-serif-journal text-[30px] sm:text-[34px] font-semibold tracking-tight text-[#1F1C18]">
+                {greeting}
+              </h1>
+              <span className="font-serif-journal tabular text-[16px] text-[#9A9084]">
+                {dateLabel}
+              </span>
+            </div>
+            <p className="text-[14.5px] leading-relaxed text-[#635B52]">
+              {scheduled.length > 0 && firstScheduledPhrase ? (
+                <>
+                  {firstScheduledPhrase} 有「{scheduled[0].title}」，
+                </>
+              ) : (
+                <>今日暂无固定时间日程，</>
+              )}
+              {urgentWaitingCount > 0 ? (
+                <>
+                  另有{" "}
+                  <span className="text-[#1F1C18] font-semibold tabular">
+                    {urgentWaitingCount}
+                  </span>{" "}
+                  件等待超期事项建议顺手戳一下。
+                </>
+              ) : allWaiting.length > 0 ? (
+                <>
+                  当前有{" "}
+                  <span className="text-[#1F1C18] font-semibold tabular">
+                    {allWaiting.length}
+                  </span>{" "}
+                  件外部协作与审批正在流转中。
+                </>
+              ) : (
+                <>外部协作顺畅，按自己的节奏推进今日焦点吧。</>
+              )}
+            </p>
+          </div>
+        </section>
+
+        {/* 2. 首屏双卡区 */}
+        <section
+          ref={cardsSectionRef}
+          className="grid grid-cols-1 lg:grid-cols-12 gap-6 mb-10"
         >
-          <div className="relative w-[62px] h-[62px] flex items-center justify-center">
-            <svg className="w-full h-full -rotate-90" viewBox="0 0 64 64">
-              <circle
-                cx="32"
-                cy="32"
-                r="26"
-                fill="none"
-                stroke="#F1EDE6"
-                strokeWidth="5.5"
-              />
-              <circle
-                cx="32"
-                cy="32"
-                r="26"
-                fill="none"
-                stroke="#6B7C6E"
-                strokeWidth="5.5"
-                strokeLinecap="round"
-                strokeDasharray={circ}
-                strokeDashoffset={offset}
-                className="ring-spring"
-              />
-            </svg>
-            <span className="absolute tabular text-[13px] font-semibold text-[#1F1C18]">
-              {doneCount}/{totalCount}
-            </span>
-          </div>
-          <div>
-            <div className="text-[13.5px] font-semibold text-[#1F1C18]">
-              今日闭环
-            </div>
-            <div className="text-[12px] text-[#9A9084] mt-0.5 tabular">
-              {totalCount === 0
-                ? "暂未设定今日焦点"
-                : doneCount >= totalCount
-                ? "今日焦点已全部达成"
-                : `还差 ${totalCount - doneCount} 件收工`}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 2. 首屏双卡区 */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 mb-10">
         {/* 左卡：今日焦点与日程 */}
         <div
           id="card-today-focus"
@@ -561,6 +558,7 @@ export function OverviewView({
           </div>
         </div>
       </section>
+      </div>
 
       {/* 3. 下方：全局事项画廊（[仅看今日] 时收起） */}
       {!isTodayOnly && (
