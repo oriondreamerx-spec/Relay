@@ -36,17 +36,20 @@ export async function POST(request: Request) {
 
     if (tasksRes.error) throw new Error(tasksRes.error.message);
 
-    const todos = tasksRes.data ?? [];
+    const matterMap = new Map(
+      (mattersRes.data ?? []).map((m) => [m.id, m.title])
+    );
+
+    // Skip tasks belonging to archived matters
+    const todos = (tasksRes.data ?? []).filter(
+      (t) => !t.matter_id || matterMap.has(t.matter_id)
+    );
     if (todos.length === 0) {
       return NextResponse.json({
         recommendations: [],
         message: "当前没有可推荐的待办任务",
       });
     }
-
-    const matterMap = new Map(
-      (mattersRes.data ?? []).map((m) => [m.id, m.title])
-    );
 
     // Compact JSON payload: only task_id + title, project, deadline, waitingDays
     const candidateList = todos.map((t) => ({

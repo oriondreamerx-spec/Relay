@@ -9,13 +9,14 @@ import {
   DISPATCHER_RESPONSE_SCHEMA,
 } from "@/lib/prompts";
 import { executePatchWithSnapshot } from "@/lib/patch-executor";
-import type { DispatcherResult } from "@/types/relay";
+import type { ActiveStreamContext, DispatcherResult } from "@/types/relay";
 
 export async function POST(request: Request) {
   try {
     const body = (await request.json()) as {
       raw_input?: string;
       clarification_override?: { selected_task_id?: string };
+      active_context?: ActiveStreamContext | null;
     };
 
     const rawInput = (body.raw_input || "").trim();
@@ -33,7 +34,8 @@ export async function POST(request: Request) {
     const prompt = formatContextForPrompt(
       ctx,
       rawInput,
-      body.clarification_override
+      body.clarification_override,
+      body.active_context
     );
 
     const result = await generateStructuredJson<DispatcherResult>({

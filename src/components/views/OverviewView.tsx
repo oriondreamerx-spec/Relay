@@ -37,6 +37,7 @@ interface OverviewViewProps {
   onOpenPing: (task: Task, personName: string) => void;
   onReceiveProgress: (task: Task) => void;
   onOpenMatterDrawer: (matterId: string) => void;
+  onOpenArchivedMatters?: () => void;
   onSwitchToWaiting: () => void;
   onFocusSuggested: (count: number) => Promise<void>;
   onCreateMatter: (title: string, templateId?: string) => Promise<void>;
@@ -58,6 +59,7 @@ export function OverviewView({
   onOpenPing,
   onReceiveProgress,
   onOpenMatterDrawer,
+  onOpenArchivedMatters,
   onSwitchToWaiting,
   onFocusSuggested,
   onCreateMatter,
@@ -154,6 +156,7 @@ export function OverviewView({
 
   // Visible active matters
   const activeMatters = matters.filter((m) => m.status !== "archived");
+  const archivedMattersCount = matters.length - activeMatters.length;
   const visibleMatters = activeMatters
     .filter((m) => {
       if (matterFilter === "all") return true;
@@ -564,13 +567,22 @@ export function OverviewView({
       {!isTodayOnly && (
         <section>
           <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-            <div className="flex items-baseline gap-2.5">
+            <div className="flex items-baseline gap-2.5 flex-wrap">
               <h2 className="font-serif-journal text-[17.5px] font-semibold text-[#1F1C18]">
                 全局事项画廊
               </h2>
               <span className="tabular text-[13px] text-[#9A9084]">
                 {activeMatters.length} 个进行中
               </span>
+              {archivedMattersCount > 0 && onOpenArchivedMatters && (
+                <button
+                  type="button"
+                  onClick={onOpenArchivedMatters}
+                  className="tabular text-[12.5px] text-[#9A9084] hover:text-[#1F1C18] transition-colors cursor-pointer"
+                >
+                  · {archivedMattersCount} 个已归档 ↗
+                </button>
+              )}
             </div>
             <div className="flex items-center gap-2">
               <div className="flex items-center p-0.5 rounded-full bg-white/80 border border-[rgba(31,28,24,0.06)] text-[12px]">

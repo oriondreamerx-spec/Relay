@@ -51,8 +51,15 @@ export interface ContextLog {
   created_at: string;
 }
 
+export interface RollbackMatterSnapshot {
+  id: string;
+  title: string;
+  status: MatterStatus;
+}
+
 export interface RollbackSnapshot {
   updated_tasks_before: Task[];
+  updated_matters_before?: RollbackMatterSnapshot[];
   created_task_ids: string[];
   created_log_ids: string[];
   created_matter_ids: string[];
@@ -76,11 +83,20 @@ export interface ClarificationOption {
   matter_name?: string | null;
 }
 
+export interface ActiveStreamContext {
+  type: "matter" | "person";
+  id: string;
+  name: string;
+  status?: MatterStatus;
+}
+
 export interface DispatcherOperation {
-  action: "create_task" | "update_task" | "append_log";
+  action: "create_task" | "update_task" | "append_log" | "update_matter";
   task_id?: string | null;
+  matter_id?: string | null;
   title?: string | null;
   matter_name?: string | null;
+  matter_status?: MatterStatus | null;
   person_name?: string | null;
   status?: TaskStatus | null;
   waiting_type?: WaitingType | null;
@@ -105,6 +121,7 @@ export interface DispatcherResult {
 export interface StreamExecutionStats {
   created_tasks: number;
   updated_tasks: number;
+  updated_matters?: number;
   created_logs: number;
   created_matters: number;
   created_people: number;
@@ -119,6 +136,7 @@ export interface StreamApiResponse {
   operations_count?: number;
   affected_views?: string[];
   affected_task_ids?: string[];
+  archived_matter_ids?: string[];
   stats?: StreamExecutionStats;
   error?: string;
 }

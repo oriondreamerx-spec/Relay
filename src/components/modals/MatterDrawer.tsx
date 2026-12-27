@@ -2,7 +2,16 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, Reorder, motion, useDragControls } from "framer-motion";
-import { Clock, FileText, GripVertical, Trash2, X } from "lucide-react";
+import {
+  Archive,
+  ArchiveRestore,
+  CheckCircle2,
+  Clock,
+  FileText,
+  GripVertical,
+  Trash2,
+  X,
+} from "lucide-react";
 import type { ContextLog, Matter, Person, Task } from "@/types/relay";
 import {
   calcDaysSince,
@@ -114,6 +123,8 @@ interface MatterDrawerProps {
   onToggleDone: (task: Task) => void;
   onToggleFocus: (task: Task) => void;
   onAddSubtask: (matterId: string, title: string) => Promise<void>;
+  onArchiveMatter: (matter: Matter) => Promise<void>;
+  onRestoreMatter: (matter: Matter) => Promise<void>;
   onRefresh: () => Promise<void>;
   onNotify: (msg: string) => void;
 }
@@ -129,6 +140,8 @@ export function MatterDrawer({
   onToggleDone,
   onToggleFocus,
   onAddSubtask,
+  onArchiveMatter,
+  onRestoreMatter,
   onRefresh,
   onNotify,
 }: MatterDrawerProps) {
@@ -168,6 +181,10 @@ export function MatterDrawer({
     null
   );
 
+  // Archive / restore state
+  const [archiving, setArchiving] = useState(false);
+  const [confirmingArchive, setConfirmingArchive] = useState(false);
+
   const isAnyInlineEditing =
     editingMatterTitle ||
     editingTaskId !== null ||
@@ -181,6 +198,8 @@ export function MatterDrawer({
     setEditingTaskId(null);
     setEditingWaitingTaskId(null);
     setEditingNoteTaskId(null);
+    setConfirmingArchive(false);
+    setArchiving(false);
   }, [matter?.id]);
 
   useEffect(() => {
@@ -255,6 +274,9 @@ export function MatterDrawer({
   }
 
   const doneCount = orderedTasks.filter((t) => t.status === "done").length;
+  const openTasksCount = orderedTasks.length - doneCount;
+  const isArchived = matter?.status === "archived";
+  const allSubtasksCompleted = orderedTasks.length > 0 && openTasksCount === 0;
   const matterLogs = matter
     ? contextLogs.filter((l) => l.matter_id === matter.id)
     : [];
@@ -527,6 +549,36 @@ export function MatterDrawer({
     }
   }
 
+  async function executeArchiveMatter() {
+    if (!matter || archiving) return;
+    setArchiving(true);
+    try {
+      await onArchiveMatter(matter);
+      setConfirmingArchive(false);
+    } finally {
+      setArchiving(false);
+    }
+  }
+
+  function handleArchiveButtonClick() {
+    if (!matter || archiving) return;
+    if (openTasksCount > 0 && !confirmingArchive) {
+      setConfirmingArchive(true);
+      return;
+    }
+    void executeArchiveMatter();
+  }
+
+  async function handleRestoreButtonClick() {
+    if (!matter || archiving) return;
+    setArchiving(true);
+    try {
+      await onRestoreMatter(matter);
+    } finally {
+      setArchiving(false);
+    }
+  }
+
   async function handleExtractSop() {
     if (!matter || extracting) return;
     setExtracting(true);
@@ -619,20 +671,53 @@ export function MatterDrawer({
                 <span className="tabular text-[12.5px] text-[#9A9084] shrink-0">
                   {doneCount}/{matterTasks.length}
                 </span>
+                {isArchived && (
+                  <span className="text-[11px] px-2 py-0.5 rounded-full bg-[#EFECE5] text-[#635B52] shrink-0">
+                    已归档
+                  </span>
+                )}
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   disabled={extracting || matterTasks.length === 0}
                   onClick={() => void handleExtractSop()}
-                  className="px-3 py-1 rounded-full text-[12px] bg-[#FAF6F0] border border-[rgba(31,28,24,0.08)] text-[#4E4A45] hover:text-[#1F1C18] disabled:opacity-45 cursor-pointer transition-colors"
+                  title="抽离并保存为可复用 SOP 模板"
+                  className="px-2.5 py-1 rounded-full text-[12px] bg-[#FAF6F0] border border-[rgba(31,28,24,0.08)] text-[#4E4A45] hover:text-[#1F1C18] disabled:opacity-45 cursor-pointer transition-colors"
                 >
-                  {extracting ? "抽离中..." : "存为 SOP 模板"}
+                  {extracting ? "抽离中..." : "存为 SOP"}
                 </button>
+                {isArchived ? (
+                  <button
+                    type="button"
+                    disabled={archiving}
+                    onClick={() => void handleRestoreButtonClick()}
+                    title="恢复此事项至全局画廊"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[12px] font-medium bg-[#EEF3EF] border border-[#6B7C6E]/25 text-[#6B7C6E] hover:bg-[#E3ECE5] disabled:opacity-45 cursor-pointer transition-colors"
+                  >
+                    <ArchiveRestore size={12.5} strokeWidth={1.7} />
+                    <span>{archiving ? "恢复中..." : "恢复"}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={archiving}
+                    onClick={handleArchiveButtonClick}
+                    title="归档此事项，隐藏于全局画廊（可随时恢复）"
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[12px] disabled:opacity-45 cursor-pointer transition-colors ${
+                      allSubtasksCompleted
+                        ? "bg-[#EEF3EF] border border-[#6B7C6E]/25 text-[#6B7C6E] hover:bg-[#E3ECE5] font-medium"
+                        : "bg-[#FAF6F0] border border-[rgba(31,28,24,0.08)] text-[#4E4A45] hover:text-[#1F1C18]"
+                    }`}
+                  >
+                    <Archive size={12.5} strokeWidth={1.7} />
+                    <span>{archiving ? "归档中..." : "归档"}</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={onClose}
-                  className="text-[13px] text-[#9A9084] hover:text-[#1F1C18] px-2 py-1 cursor-pointer"
+                  className="text-[13px] text-[#9A9084] hover:text-[#1F1C18] px-1.5 py-1 cursor-pointer"
                 >
                   关闭
                 </button>
@@ -641,6 +726,89 @@ export function MatterDrawer({
 
             {/* Body */}
             <div className="flex-1 overflow-y-auto px-6 py-6 space-y-7 pb-24">
+              {/* Archived Status Banner */}
+              {isArchived && (
+                <div className="rounded-[16px] bg-[#F5F2EC] border border-[rgba(31,28,24,0.07)] px-4 py-3 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-[13px] font-medium text-[#1F1C18]">
+                      此事项已归档
+                    </div>
+                    <div className="text-[11.5px] text-[#9A9084] mt-0.5">
+                      不再占用全局画廊，子任务与脉络记录均完整保留
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={archiving}
+                    onClick={() => void handleRestoreButtonClick()}
+                    className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[12px] font-medium bg-[#1F1C18] hover:bg-[#33302B] text-white disabled:opacity-45 cursor-pointer transition-colors"
+                  >
+                    <ArchiveRestore size={12.5} strokeWidth={1.7} />
+                    <span>恢复进行中</span>
+                  </button>
+                </div>
+              )}
+
+              {/* Inline Archive Confirmation when open subtasks remain */}
+              {!isArchived && confirmingArchive && (
+                <div className="rounded-[16px] bg-[#FDF6EB] border border-[#E5A24B]/30 px-4 py-3.5 space-y-2.5">
+                  <div className="text-[13px] font-medium text-[#1F1C18]">
+                    还有 {openTasksCount} 项未完成子任务，确认归档吗？
+                  </div>
+                  <p className="text-[11.5px] text-[#635B52] leading-relaxed">
+                    归档后将从全局画廊隐藏并移出今日焦点，任务与脉络不会丢失，随时可在「事项脉络 → 已归档」或通过语音恢复。
+                  </p>
+                  <div className="flex items-center gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      disabled={archiving}
+                      onClick={() => void executeArchiveMatter()}
+                      className="px-3.5 py-1.5 rounded-full text-[12px] font-medium bg-[#1F1C18] hover:bg-[#33302B] text-white disabled:opacity-45 cursor-pointer transition-colors"
+                    >
+                      {archiving ? "归档中..." : "确认归档"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={archiving}
+                      onClick={() => setConfirmingArchive(false)}
+                      className="px-3 py-1.5 rounded-full text-[12px] text-[#635B52] hover:text-[#1F1C18] cursor-pointer transition-colors"
+                    >
+                      取消
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Gentle Completion Archive Nudge when all subtasks are done */}
+              {!isArchived && !confirmingArchive && allSubtasksCompleted && (
+                <div className="rounded-[16px] bg-[#EEF3EF]/85 border border-[#6B7C6E]/20 px-4 py-3 flex items-center justify-between gap-3">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <CheckCircle2
+                      size={16}
+                      strokeWidth={1.8}
+                      className="text-[#6B7C6E] shrink-0 mt-0.5"
+                    />
+                    <div className="min-w-0">
+                      <div className="text-[13px] font-medium text-[#1F1C18]">
+                        全部 {doneCount} 项子任务已完成
+                      </div>
+                      <div className="text-[11.5px] text-[#635B52] mt-0.5">
+                        暂无新待办时可归档收纳，也可语音说「把这个归档」
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={archiving}
+                    onClick={() => void executeArchiveMatter()}
+                    className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[12px] font-medium bg-[#6B7C6E] hover:bg-[#5B6C5E] text-white disabled:opacity-45 cursor-pointer transition-colors"
+                  >
+                    <Archive size={12.5} strokeWidth={1.7} />
+                    <span>{archiving ? "归档中..." : "归档事项"}</span>
+                  </button>
+                </div>
+              )}
+
               {/* Extracted SOP Preview Banner */}
               {extractedTemplate && (
                 <div className="rounded-[18px] bg-[#EEF3EF] border border-[#6B7C6E]/20 p-4 space-y-2">

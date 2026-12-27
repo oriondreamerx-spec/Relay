@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { History, Keyboard, LogOut, RefreshCw, WifiOff } from "lucide-react";
 import type {
+  Matter,
   StreamApiResponse,
   Task,
   WorkspaceSnapshot,
@@ -79,6 +80,7 @@ export function RelayWorkbench() {
   const [openDrawerMatterId, setOpenDrawerMatterId] = useState<string | null>(
     null
   );
+  const [expandArchivedSignal, setExpandArchivedSignal] = useState(0);
   const [selectedPersonId, setSelectedPersonId] = useState<string | null>(null);
   const [streamEventCount, setStreamEventCount] = useState<number>(0);
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -156,11 +158,12 @@ export function RelayWorkbench() {
   }, []);
 
   const triggerIslandResult = useCallback(
-    (summary: string, eventId?: string) => {
+    (summary: string, eventId?: string, onUndo?: () => Promise<void>) => {
       islandReqSeq.current += 1;
       setExternalResult({
         summary,
         eventId,
+        onUndo,
         requestId: islandReqSeq.current,
       });
     },
@@ -416,6 +419,63 @@ export function RelayWorkbench() {
     }
   }
 
+  const handleRestoreMatter = useCallback(
+    async (matter: Matter, options?: { silentResult?: boolean }) => {
+      try {
+        const res = await fetch(`/api/matters/${matter.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: "active" }),
+        });
+        const json = (await res.json().catch(() => ({}))) as { error?: string };
+        if (!res.ok) {
+          notify(json.error || "恢复事项失败");
+          return;
+        }
+        await fetchWorkspace();
+        flashCards([`matter-card-${matter.id}`]);
+        if (options?.silentResult) {
+          notify(`已恢复事项「${matter.title}」`);
+        } else {
+          triggerIslandResult(`已恢复事项「${matter.title}」`);
+        }
+      } catch {
+        notify("网络异常，恢复事项失败");
+      }
+    },
+    [fetchWorkspace, flashCards, notify, triggerIslandResult]
+  );
+
+  const handleArchiveMatter = useCallback(
+    async (matter: Matter) => {
+      try {
+        const res = await fetch(`/api/matters/${matter.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: "archived" }),
+        });
+        const json = (await res.json().catch(() => ({}))) as { error?: string };
+        if (!res.ok) {
+          notify(json.error || "归档事项失败");
+          return;
+        }
+        setOpenDrawerMatterId((curr) => (curr === matter.id ? null : curr));
+        await fetchWorkspace();
+        triggerIslandResult(`已归档事项「${matter.title}」`, undefined, () =>
+          handleRestoreMatter(matter, { silentResult: true })
+        );
+      } catch {
+        notify("网络异常，归档事项失败");
+      }
+    },
+    [fetchWorkspace, handleRestoreMatter, notify, triggerIslandResult]
+  );
+
+  const handleOpenArchivedMatters = useCallback(() => {
+    setActiveView("matters");
+    setExpandArchivedSignal((n) => n + 1);
+  }, []);
+
   const handleOpenPing = useCallback((task: Task, personName: string) => {
     islandReqSeq.current += 1;
     setPingRequest({
@@ -428,6 +488,12 @@ export function RelayWorkbench() {
   const handleStreamSuccess = useCallback(
     async (res: StreamApiResponse) => {
       setStreamEventCount((c) => c + 1);
+      if (res.archived_matter_ids?.length) {
+        const archivedSet = new Set(res.archived_matter_ids);
+        setOpenDrawerMatterId((curr) =>
+          curr && archivedSet.has(curr) ? null : curr
+        );
+      }
       await fetchWorkspace();
       const toFlash: string[] = [];
       const views = res.affected_views ?? [];
@@ -513,9 +579,14 @@ export function RelayWorkbench() {
       : null;
 
   const activeIslandContext: DynamicIslandContext | null = drawerMatter
-    ? { type: "matter", name: drawerMatter.title }
+    ? {
+        type: "matter",
+        id: drawerMatter.id,
+        name: drawerMatter.title,
+        status: drawerMatter.status,
+      }
     : selectedPerson
-      ? { type: "person", name: selectedPerson.name }
+      ? { type: "person", id: selectedPerson.id, name: selectedPerson.name }
       : null;
 
   const navItems: Array<{
@@ -747,6 +818,7 @@ export function RelayWorkbench() {
               onOpenPing={handleOpenPing}
               onReceiveProgress={handleReceiveProgress}
               onOpenMatterDrawer={(id) => setOpenDrawerMatterId(id)}
+              onOpenArchivedMatters={handleOpenArchivedMatters}
               onSwitchToWaiting={() => setActiveView("waiting")}
               onFocusSuggested={handleFocusSuggested}
               onCreateMatter={handleCreateMatter}
@@ -767,9 +839,11 @@ export function RelayWorkbench() {
               tasks={data.tasks}
               serverDate={data.serverDate}
               timezone={data.timezone}
+              expandArchivedSignal={expandArchivedSignal}
               onOpenMatterDrawer={(id) => setOpenDrawerMatterId(id)}
               onToggleFocus={handleToggleFocus}
               onCreateMatter={handleCreateMatter}
+              onRestoreMatter={handleRestoreMatter}
             />
           ) : (
             <PeopleView
@@ -822,6 +896,8 @@ export function RelayWorkbench() {
           onToggleDone={handleToggleDone}
           onToggleFocus={handleToggleFocus}
           onAddSubtask={handleAddSubtask}
+          onArchiveMatter={handleArchiveMatter}
+          onRestoreMatter={handleRestoreMatter}
           onRefresh={fetchWorkspace}
           onNotify={notify}
         />

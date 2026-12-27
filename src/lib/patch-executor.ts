@@ -2,6 +2,8 @@ import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import type {
   DispatcherOperation,
   DispatcherResult,
+  MatterStatus,
+  RollbackMatterSnapshot,
   RollbackSnapshot,
   Task,
 } from "@/types/relay";
@@ -12,9 +14,11 @@ export interface ExecutionResult {
   operations_count: number;
   affected_views: string[];
   affected_task_ids: string[];
+  archived_matter_ids: string[];
   stats: {
     created_tasks: number;
     updated_tasks: number;
+    updated_matters: number;
     created_logs: number;
     created_matters: number;
     created_people: number;
@@ -52,23 +56,28 @@ export async function executePatchWithSnapshot(params: {
 
   const snapshot: RollbackSnapshot = {
     updated_tasks_before: [],
+    updated_matters_before: [],
     created_task_ids: [],
     created_log_ids: [],
     created_matter_ids: [],
     created_person_ids: [],
   };
 
-  // Load current matters and people for deduplication & alias matching
+  // Load current matters (active + archived) and people for deduplication & alias matching
   const [mattersRes, peopleRes] = await Promise.all([
     supabase
       .from("matters")
-      .select("id, title")
-      .eq("is_template", false)
-      .neq("status", "archived"),
+      .select("id, title, status")
+      .eq("is_template", false),
     supabase.from("people").select("id, name, aliases"),
   ]);
 
-  const mattersList = mattersRes.data ?? [];
+  const allMattersList: Array<{ id: string; title: string; status: MatterStatus }> =
+    (mattersRes.data ?? []) as Array<{
+      id: string;
+      title: string;
+      status: MatterStatus;
+    }>;
   const peopleList = peopleRes.data ?? [];
 
   const resolveOrCreateMatter = async (
@@ -77,21 +86,25 @@ export async function executePatchWithSnapshot(params: {
     const clean = matterName?.trim();
     if (!clean) return null;
 
-    const existing = mattersList.find(
-      (m) => m.title.toLowerCase() === clean.toLowerCase()
+    const existing = allMattersList.find(
+      (m) =>
+        m.status !== "archived" &&
+        m.title.toLowerCase() === clean.toLowerCase()
     );
     if (existing) return existing.id;
 
     const { data, error } = await supabase
       .from("matters")
       .insert({ title: clean, status: "active", is_template: false })
-      .select("id, title")
+      .select("id, title, status")
       .single();
 
     if (error || !data) {
       throw new Error(`创建事项「${clean}」失败：${error?.message}`);
     }
-    mattersList.push(data);
+    allMattersList.push(
+      data as { id: string; title: string; status: MatterStatus }
+    );
     snapshot.created_matter_ids.push(data.id);
     return data.id;
   };
@@ -182,6 +195,9 @@ export async function executePatchWithSnapshot(params: {
   }
 
   const affectedViews = new Set<string>(["today"]);
+  const archivedMatterIds: string[] = [];
+  const snapshottedTaskIds = new Set<string>(existingTaskMap.keys());
+  const snapshottedMatterIds = new Set<string>();
   let executedCount = 0;
 
   // Step 2: Execute each operation deterministically
@@ -192,6 +208,8 @@ export async function executePatchWithSnapshot(params: {
       await handleUpdateTask(op);
     } else if (op.action === "append_log") {
       await handleAppendLog(op);
+    } else if (op.action === "update_matter") {
+      await handleUpdateMatter(op);
     }
   }
 
@@ -352,6 +370,118 @@ export async function executePatchWithSnapshot(params: {
     if (personId) affectedViews.add("people");
   }
 
+  async function handleUpdateMatter(op: DispatcherOperation) {
+    const targetName = (op.matter_name || op.title || "").trim();
+    const matched =
+      (op.matter_id
+        ? allMattersList.find((m) => m.id === op.matter_id)
+        : undefined) ||
+      (targetName
+        ? allMattersList.find(
+            (m) => m.title.toLowerCase() === targetName.toLowerCase()
+          )
+        : undefined);
+
+    if (!matched) return;
+
+    const nextStatus = op.matter_status ?? undefined;
+    const nextTitle =
+      op.title?.trim() && op.title.trim() !== matched.title
+        ? op.title.trim()
+        : undefined;
+
+    const patch: Record<string, unknown> = {};
+    if (nextStatus && nextStatus !== matched.status) {
+      patch.status = nextStatus;
+    }
+    if (nextTitle) {
+      patch.title = nextTitle;
+    }
+    if (Object.keys(patch).length === 0) return;
+
+    if (!snapshottedMatterIds.has(matched.id)) {
+      snapshottedMatterIds.add(matched.id);
+      const beforeSnap: RollbackMatterSnapshot = {
+        id: matched.id,
+        title: matched.title,
+        status: matched.status,
+      };
+      snapshot.updated_matters_before = snapshot.updated_matters_before ?? [];
+      snapshot.updated_matters_before.push(beforeSnap);
+    }
+
+    const { error } = await supabase
+      .from("matters")
+      .update({ ...patch, updated_at: new Date().toISOString() })
+      .eq("id", matched.id);
+
+    if (error) {
+      throw new Error(`更新事项「${matched.title}」失败：${error.message}`);
+    }
+
+    const prevStatus = matched.status;
+    if (nextStatus) matched.status = nextStatus;
+    if (nextTitle) matched.title = nextTitle;
+
+    // When archiving a matter, unpin any today-focus tasks under it (with rollback snapshot)
+    if (nextStatus === "archived" && prevStatus !== "archived") {
+      archivedMatterIds.push(matched.id);
+      const { data: pinnedTasks } = await supabase
+        .from("tasks")
+        .select("*")
+        .eq("matter_id", matched.id)
+        .eq("is_today_focus", true)
+        .in("status", ["todo", "waiting"]);
+
+      const pinned = (pinnedTasks ?? []) as Task[];
+      if (pinned.length > 0) {
+        for (const t of pinned) {
+          if (!snapshottedTaskIds.has(t.id)) {
+            snapshottedTaskIds.add(t.id);
+            snapshot.updated_tasks_before.push(t);
+          }
+        }
+        await supabase
+          .from("tasks")
+          .update({ is_today_focus: false })
+          .in(
+            "id",
+            pinned.map((t) => t.id)
+          );
+        affectedViews.add("today");
+      }
+
+      const { data: logRow } = await supabase
+        .from("context_logs")
+        .insert({
+          matter_id: matched.id,
+          stream_event_id: eventId,
+          content: "已归档该事项",
+        })
+        .select("id")
+        .single();
+      if (logRow?.id) {
+        snapshot.created_log_ids.push(logRow.id);
+      }
+    } else if (nextStatus === "active" && prevStatus === "archived") {
+      const { data: logRow } = await supabase
+        .from("context_logs")
+        .insert({
+          matter_id: matched.id,
+          stream_event_id: eventId,
+          content: "已从归档恢复至进行中",
+        })
+        .select("id")
+        .single();
+      if (logRow?.id) {
+        snapshot.created_log_ids.push(logRow.id);
+      }
+    }
+
+    executedCount++;
+    affectedViews.add("matters");
+  }
+
   // Step 3: Persist final rollback snapshot into stream_events
   const { error: snapErr } = await supabase
     .from("stream_events")
@@ -375,9 +505,11 @@ export async function executePatchWithSnapshot(params: {
     operations_count: executedCount,
     affected_views: Array.from(affectedViews),
     affected_task_ids: affectedTaskIds,
+    archived_matter_ids: archivedMatterIds,
     stats: {
       created_tasks: snapshot.created_task_ids.length,
       updated_tasks: snapshot.updated_tasks_before.length,
+      updated_matters: snapshot.updated_matters_before?.length ?? 0,
       created_logs: snapshot.created_log_ids.length,
       created_matters: snapshot.created_matter_ids.length,
       created_people: snapshot.created_person_ids.length,
@@ -438,6 +570,25 @@ export async function undoStreamEvent(eventId: string): Promise<{
         .eq("id", id);
       if (restoreErr) {
         throw new Error(`恢复任务「${oldTask.title}」失败：${restoreErr.message}`);
+      }
+    }
+  }
+
+  // 3.5. Restore updated matters to their exact pre-change state
+  if (snap.updated_matters_before && snap.updated_matters_before.length > 0) {
+    for (const oldMatter of snap.updated_matters_before) {
+      const { error: restoreMatterErr } = await supabase
+        .from("matters")
+        .update({
+          title: oldMatter.title,
+          status: oldMatter.status,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", oldMatter.id);
+      if (restoreMatterErr) {
+        throw new Error(
+          `恢复事项「${oldMatter.title}」失败：${restoreMatterErr.message}`
+        );
       }
     }
   }

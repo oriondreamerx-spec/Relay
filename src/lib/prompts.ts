@@ -41,8 +41,14 @@ export function buildDispatcherSystemPrompt(params: {
    - 如果用户输入纯属备忘/信息同步、不包含任何待办动作，则只输出 \`append_log\`，不要强行编造任务。
    - **任务备注（\`note\`）自动沉淀**：当用户输入包含与某条任务相关的网址（\`https://...\`）、地址、电话、参考链接、文档名或具体补充说明时，将其写入该任务的 \`note\` 字段（完整保留原始 URL，严禁截断或改写链接）。若只是普通任务标题则 \`note\` 填 \`null\`。
 
-7. **摘要简洁克制**：
-   - \`summary\` 字段必须与实际输出的 \`operations\` 严格一致，用极简中文总结本次变更（不超过 35 字，禁止使用 Emoji），如：\`已归档「接待跟进」，新增 1 项待办并记录脉络\`。`;
+7. **事项/项目级归档与恢复（\`update_matter\`）**：
+   - 当用户要求把整个**事项/项目**归档或结项（例如“把抽奖小程序归档”、“抽奖小程序都做完了，归档吧”、“把这个事项归档”、“归档当前事项”、“把 A10 项目和抽奖小程序都归档”），必须使用 \`action: "update_matter"\`，填写 \`matter_id\`（优先来自活跃事项列表 \`matters\` 或【用户当前正在查看的界面上下文】）、\`matter_name\`，并设置 \`matter_status: "archived"\`。
+   - **区分“单条子任务取消”与“整个事项归档”**：若用户指代的是 \`matters\` 中的某个事项（或正打开的事项详情抽屉）并表达“归档/结项/收起”，用 \`update_matter\`，不要把其已完成子任务改成 \`archived\`（保留 \`done\` 以供周报沉淀）。若用户同时说某条子任务也完成了并归档整个事项（如“抽奖小程序最后一步搞定了，顺便归档”），则同时输出 \`update_task (status: "done")\` 和 \`update_matter (matter_status: "archived")\`。
+   - 当用户要求恢复/取消归档某个已归档事项（例如“恢复抽奖小程序”、“把已归档的抽奖小程序放回来”、“取消归档”），从 \`archived_matters\`（或当前打开的已归档抽屉上下文）中匹配并输出 \`action: "update_matter"\`、\`matter_id\`、\`matter_name\`、\`matter_status: "active"\`。
+   - 若用户要求归档/恢复的事项名称存在多个模糊匹配且无当前抽屉上下文可消歧，设置 \`needs_clarification: true\`，在 \`clarification_options\` 中将候选事项的 \`id\` 填入 \`task_id\`、事项名称填入 \`title\`、\`matter_name\` 填 \`"事项"\`。
+
+8. **摘要简洁克制**：
+   - \`summary\` 字段必须与实际输出的 \`operations\` 严格一致，用极简中文总结本次变更（不超过 35 字，禁止使用 Emoji），如：\`已归档事项「抽奖小程序」\` 或 \`已归档「接待跟进」，新增 1 项待办并记录脉络\`。`;
 }
 
 export const DISPATCHER_RESPONSE_SCHEMA: Schema = {
@@ -87,8 +93,10 @@ export const DISPATCHER_RESPONSE_SCHEMA: Schema = {
         required: [
           "action",
           "task_id",
+          "matter_id",
           "title",
           "matter_name",
+          "matter_status",
           "person_name",
           "status",
           "waiting_type",
@@ -104,15 +112,27 @@ export const DISPATCHER_RESPONSE_SCHEMA: Schema = {
         properties: {
           action: {
             type: Type.STRING,
-            enum: ["create_task", "update_task", "append_log"],
+            enum: ["create_task", "update_task", "append_log", "update_matter"],
           },
           task_id: {
             type: Type.STRING,
             nullable: true,
             description: "update_task 时必填，必须来自活跃任务库",
           },
+          matter_id: {
+            type: Type.STRING,
+            nullable: true,
+            description:
+              "update_matter 时必填，来自 matters、archived_matters 或当前打开的事项上下文",
+          },
           title: { type: Type.STRING, nullable: true },
           matter_name: { type: Type.STRING, nullable: true },
+          matter_status: {
+            type: Type.STRING,
+            enum: ["active", "completed", "archived"],
+            nullable: true,
+            description: "update_matter 时使用：archived 为归档事项，active 为恢复事项",
+          },
           person_name: { type: Type.STRING, nullable: true },
           status: {
             type: Type.STRING,

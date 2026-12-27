@@ -14,7 +14,12 @@ import {
   RotateCcw,
   Sparkles,
 } from "lucide-react";
-import type { ClarificationOption, StreamApiResponse, Task } from "@/types/relay";
+import type {
+  ActiveStreamContext,
+  ClarificationOption,
+  StreamApiResponse,
+  Task,
+} from "@/types/relay";
 import { isSameDayInTimezone } from "@/lib/date";
 import {
   getVoiceKeyOption,
@@ -36,6 +41,7 @@ export type QueueItemStatus =
 export interface StreamQueueItem {
   localId: string;
   rawInput: string;
+  activeContext?: ActiveStreamContext | null;
   status: QueueItemStatus;
   summary?: string;
   eventId?: string;
@@ -57,13 +63,11 @@ export interface PingIslandRequest {
 export interface ExternalIslandResult {
   summary: string;
   eventId?: string;
+  onUndo?: () => Promise<void>;
   requestId: number;
 }
 
-export interface DynamicIslandContext {
-  type: "matter" | "person";
-  name: string;
-}
+export type DynamicIslandContext = ActiveStreamContext;
 
 interface DynamicIslandProps {
   tasks: Task[];
@@ -248,10 +252,21 @@ export function DynamicIsland({
 
   // Undo state (10s ring countdown, single or batch)
   const [undoItems, setUndoItems] = useState<
-    Array<{ localId: string; summary: string; eventId?: string; reverted?: boolean }>
+    Array<{
+      localId: string;
+      summary: string;
+      eventId?: string;
+      customUndo?: () => Promise<void>;
+      reverted?: boolean;
+    }>
   >([]);
   const [undoSeconds, setUndoSeconds] = useState(10);
   const [undoExpanded, setUndoExpanded] = useState(false);
+
+  const activeContextRef = useRef<DynamicIslandContext | null>(activeContext);
+  useEffect(() => {
+    activeContextRef.current = activeContext;
+  }, [activeContext]);
 
   // Voice state (Web Speech API + macOS native SFSpeechRecognizer bridge + Push-to-Talk)
   const [voiceText, setVoiceText] = useState("");
@@ -442,6 +457,10 @@ export function DynamicIsland({
       localSeqRef.current += 1;
       const localId = `q-${Date.now()}-${localSeqRef.current}`;
 
+      const capturedContext = activeContextRef.current
+        ? { ...activeContextRef.current }
+        : null;
+
       setStreamQueue((prev) => {
         // If previous batch already finished cleanly with no pending/error/clarify items, start fresh batch
         const hasActiveOrPending = prev.some(
@@ -452,7 +471,15 @@ export function DynamicIsland({
             i.status === "error"
         );
         const base = hasActiveOrPending ? prev : [];
-        return [...base, { localId, rawInput: text, status: "queued" }];
+        return [
+          ...base,
+          {
+            localId,
+            rawInput: text,
+            activeContext: capturedContext,
+            status: "queued",
+          },
+        ];
       });
 
       if (options?.fromComposer) {
@@ -543,6 +570,7 @@ export function DynamicIsland({
             clarification_override: nextItem.selectedTaskId
               ? { selected_task_id: nextItem.selectedTaskId }
               : undefined,
+            active_context: nextItem.activeContext ?? undefined,
           }),
           signal: controller.signal,
         });
@@ -833,6 +861,7 @@ export function DynamicIsland({
         localId,
         summary: externalResult.summary,
         eventId: externalResult.eventId,
+        customUndo: externalResult.onUndo,
         reverted: false,
       },
     ]);
@@ -1369,8 +1398,12 @@ export function DynamicIsland({
   );
 
   const handleUndoByEventId = useCallback(
-    async (eventId: string | undefined, localId?: string) => {
-      if (!eventId) {
+    async (
+      eventId: string | undefined,
+      localId?: string,
+      customUndo?: () => Promise<void>
+    ) => {
+      if (!eventId && !customUndo) {
         setMode("idle");
         return;
       }
@@ -1389,7 +1422,11 @@ export function DynamicIsland({
           setLastDoneBanner(null);
         }
       }
-      await onUndoEvent(eventId);
+      if (customUndo) {
+        await customUndo();
+      } else if (eventId) {
+        await onUndoEvent(eventId);
+      }
     },
     [lastDoneBanner?.localId, onUndoEvent]
   );
@@ -2238,7 +2275,7 @@ export function DynamicIsland({
                       </button>
                     )}
 
-                    {latestUndoItem?.eventId && (
+                    {(latestUndoItem?.eventId || latestUndoItem?.customUndo) && (
                       <button
                         type="button"
                         onClick={() => {
@@ -2248,7 +2285,8 @@ export function DynamicIsland({
                           }
                           void handleUndoByEventId(
                             target.eventId,
-                            target.localId
+                            target.localId,
+                            target.customUndo
                           );
                         }}
                         className="px-2.5 py-1 rounded-full text-[11.5px] font-medium bg-white/15 hover:bg-white/25 text-white transition-colors cursor-pointer"
@@ -2284,11 +2322,15 @@ export function DynamicIsland({
                         >
                           {u.summary}
                         </span>
-                        {u.eventId && !u.reverted ? (
+                        {(u.eventId || u.customUndo) && !u.reverted ? (
                           <button
                             type="button"
                             onClick={() =>
-                              void handleUndoByEventId(u.eventId, u.localId)
+                              void handleUndoByEventId(
+                                u.eventId,
+                                u.localId,
+                                u.customUndo
+                              )
                             }
                             className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/12 hover:bg-white/22 text-[10.5px] text-white cursor-pointer"
                           >

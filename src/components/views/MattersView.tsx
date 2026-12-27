@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Archive, ArchiveRestore, ChevronDown, ChevronRight } from "lucide-react";
 import type { Matter, Task } from "@/types/relay";
-import { formatCompactTaskTime } from "@/lib/date";
+import { formatCompactTaskTime, formatShortDateTime } from "@/lib/date";
 import { getDewdropColor } from "@/lib/morandi";
 
 interface MattersViewProps {
@@ -11,9 +12,11 @@ interface MattersViewProps {
   tasks: Task[];
   serverDate: string;
   timezone: string;
+  expandArchivedSignal?: number;
   onOpenMatterDrawer: (matterId: string) => void;
   onToggleFocus: (task: Task) => void;
   onCreateMatter: (title: string, templateId?: string) => Promise<void>;
+  onRestoreMatter: (matter: Matter) => Promise<void>;
 }
 
 export function MattersView({
@@ -22,15 +25,43 @@ export function MattersView({
   tasks,
   serverDate,
   timezone,
+  expandArchivedSignal = 0,
   onOpenMatterDrawer,
   onToggleFocus,
   onCreateMatter,
+  onRestoreMatter,
 }: MattersViewProps) {
   const [newTitle, setNewTitle] = useState("");
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
   const [creating, setCreating] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
+  const archivedSectionRef = useRef<HTMLElement>(null);
 
   const activeMatters = matters.filter((m) => m.status !== "archived");
+  const archivedMatters = matters.filter((m) => m.status === "archived");
+
+  useEffect(() => {
+    if (expandArchivedSignal > 0) {
+      setShowArchived(true);
+      requestAnimationFrame(() => {
+        archivedSectionRef.current?.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
+      });
+    }
+  }, [expandArchivedSignal]);
+
+  async function handleRestore(matter: Matter) {
+    if (restoringId) return;
+    setRestoringId(matter.id);
+    try {
+      await onRestoreMatter(matter);
+    } finally {
+      setRestoringId(null);
+    }
+  }
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -290,6 +321,89 @@ export function MattersView({
               </div>
             ))}
           </div>
+        </section>
+      )}
+
+      {/* Archived Matters (Collapsible) */}
+      {archivedMatters.length > 0 && (
+        <section ref={archivedSectionRef} className="pt-2">
+          <button
+            type="button"
+            onClick={() => setShowArchived((v) => !v)}
+            className="flex items-center gap-2 text-left group cursor-pointer mb-4"
+          >
+            <span className="w-6 h-6 rounded-full bg-[#EFECE5] text-[#635B52] group-hover:text-[#1F1C18] flex items-center justify-center transition-colors">
+              {showArchived ? (
+                <ChevronDown size={14} strokeWidth={1.8} />
+              ) : (
+                <ChevronRight size={14} strokeWidth={1.8} />
+              )}
+            </span>
+            <Archive size={15} strokeWidth={1.7} className="text-[#9A9084]" />
+            <h2 className="font-serif-journal text-[16px] font-semibold text-[#635B52] group-hover:text-[#1F1C18] transition-colors">
+              已归档事项
+            </h2>
+            <span className="tabular text-[12.5px] text-[#9A9084]">
+              {archivedMatters.length} 个
+            </span>
+            <span className="text-[11.5px] text-[#9A9084] ml-1">
+              {showArchived ? "收起" : "点击展开查看或恢复"}
+            </span>
+          </button>
+
+          {showArchived && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {archivedMatters.map((m) => {
+                const mTasks = tasks.filter(
+                  (t) => t.matter_id === m.id && t.status !== "archived"
+                );
+                const mDone = mTasks.filter((t) => t.status === "done").length;
+
+                return (
+                  <div
+                    key={m.id}
+                    onClick={() => onOpenMatterDrawer(m.id)}
+                    className="rounded-[22px] bg-[#FAF6F0]/75 hover:bg-white border border-[rgba(31,28,24,0.06)] p-5 cursor-pointer transition-all flex flex-col justify-between gap-4"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="w-2 h-2 rounded-full bg-[#B5ADA3] shrink-0" />
+                          <h3 className="text-[14.5px] font-medium text-[#4E4A45] truncate">
+                            {m.title}
+                          </h3>
+                        </div>
+                        <span className="tabular text-[11.5px] text-[#9A9084] shrink-0">
+                          {mDone}/{mTasks.length}
+                        </span>
+                      </div>
+                      <div className="text-[11.5px] text-[#9A9084] tabular">
+                        归档于 {formatShortDateTime(m.updated_at, timezone)}
+                      </div>
+                    </div>
+
+                    <div className="pt-3 border-t border-[rgba(31,28,24,0.05)] flex items-center justify-between gap-2">
+                      <span className="text-[11.5px] text-[#9A9084]">
+                        查看详情与脉络
+                      </span>
+                      <button
+                        type="button"
+                        disabled={restoringId === m.id}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleRestore(m);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11.5px] font-medium bg-[#EEF3EF] text-[#6B7C6E] hover:bg-[#E2ECE4] disabled:opacity-45 cursor-pointer transition-colors"
+                      >
+                        <ArchiveRestore size={12} strokeWidth={1.7} />
+                        <span>{restoringId === m.id ? "恢复中..." : "恢复"}</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </section>
       )}
     </div>
