@@ -24,7 +24,6 @@ import {
 
 interface OverviewViewProps {
   lightMood: LightMood;
-  overviewMode: "all" | "today";
   tasks: Task[];
   matters: Matter[];
   templates: Matter[];
@@ -46,7 +45,6 @@ interface OverviewViewProps {
 
 export function OverviewView({
   lightMood,
-  overviewMode,
   tasks,
   matters,
   templates,
@@ -190,7 +188,6 @@ export function OverviewView({
     });
 
   const { greeting, dateLabel } = getGreetingText(lightMood, serverDate);
-  const isTodayOnly = overviewMode === "today";
 
   const firstScheduledPhrase = scheduled[0]
     ? formatScheduleOverviewPhrase(
@@ -563,9 +560,8 @@ export function OverviewView({
       </section>
       </div>
 
-      {/* 3. 下方：全局事项画廊（[仅看今日] 时收起） */}
-      {!isTodayOnly && (
-        <section>
+      {/* 3. 下方：全局事项画廊 */}
+      <section>
           <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
             <div className="flex items-baseline gap-2.5 flex-wrap">
               <h2 className="font-serif-journal text-[17.5px] font-semibold text-[#1F1C18]">
@@ -794,8 +790,7 @@ export function OverviewView({
               })}
             </div>
           )}
-        </section>
-      )}
+      </section>
     </div>
   );
 }

@@ -24,7 +24,6 @@ type TestPadPhase = "idle" | "arming" | "active" | "released" | "cancelled";
 
 const WORKSPACE_SHORTCUTS = [
   { keys: "⌘K", label: "唤起 / 收起底部灵动岛输入框" },
-  { keys: "F", label: "全局总览与仅看今日视图切换" },
   { keys: "1 - 4", label: "快速切换总览 / 等待雷达 / 事项脉络 / 协作人" },
   { keys: "Esc", label: "取消语音聆听或收起当前浮层" },
 ];

@@ -73,7 +73,6 @@ export function RelayWorkbench() {
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [activeView, setActiveView] = useState<ActiveView>("overview");
-  const [overviewMode, setOverviewMode] = useState<"all" | "today">("all");
   const [lightMood, setLightMood] = useState<LightMood>("morning");
   const [isOffline, setIsOffline] = useState(false);
 
@@ -276,7 +275,7 @@ export function RelayWorkbench() {
     };
   }, [fetchWorkspace]);
 
-  // Keyboard shortcuts: F toggles 全局总览 / 仅看今日, 1/2/3/4 switches views
+  // Keyboard shortcuts: 1/2/3/4 switches views
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -288,16 +287,14 @@ export function RelayWorkbench() {
           target.isContentEditable);
       if (isEditing || e.metaKey || e.ctrlKey || e.altKey) return;
 
-      if (e.key.toLowerCase() === "f" && activeView === "overview") {
-        setOverviewMode((m) => (m === "all" ? "today" : "all"));
-      } else if (e.key === "1") setActiveView("overview");
+      if (e.key === "1") setActiveView("overview");
       else if (e.key === "2") setActiveView("waiting");
       else if (e.key === "3") setActiveView("matters");
       else if (e.key === "4") setActiveView("people");
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeView]);
+  }, []);
 
   async function handleLogout() {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -745,37 +742,6 @@ export function RelayWorkbench() {
                 <span>{LIGHT_MOOD_LABELS[lightMood]}</span>
               </div>
 
-              {/* Focus Toggle [ 全局总览 | 仅看今日 F ] */}
-              {activeView === "overview" && (
-                <div className="flex items-center p-0.5 rounded-full bg-[#EFECE5] text-[12px]">
-                  <button
-                    type="button"
-                    onClick={() => setOverviewMode("all")}
-                    className={`px-2.5 sm:px-3 py-1 rounded-full transition-all cursor-pointer ${
-                      overviewMode === "all"
-                        ? "bg-white text-[#1F1C18] font-semibold shadow-2xs"
-                        : "text-[#635B52]"
-                    }`}
-                  >
-                    全局总览
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setOverviewMode("today")}
-                    className={`px-2.5 sm:px-3 py-1 rounded-full transition-all cursor-pointer ${
-                      overviewMode === "today"
-                        ? "bg-white text-[#1F1C18] font-semibold shadow-2xs"
-                        : "text-[#635B52]"
-                    }`}
-                  >
-                    仅看今日{" "}
-                    <span className="tabular text-[10px] opacity-55 hidden sm:inline">
-                      F
-                    </span>
-                  </button>
-                </div>
-              )}
-
               {/* 周报沉淀 */}
               <button
                 type="button"
@@ -850,7 +816,6 @@ export function RelayWorkbench() {
           ) : activeView === "overview" ? (
             <OverviewView
               lightMood={lightMood}
-              overviewMode={overviewMode}
               tasks={data.tasks}
               matters={data.matters}
               templates={data.templates}
