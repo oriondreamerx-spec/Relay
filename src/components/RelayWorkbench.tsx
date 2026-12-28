@@ -60,12 +60,6 @@ const EMPTY_SNAPSHOT: WorkspaceSnapshot = {
   timezone: BEIJING_TIMEZONE,
 };
 
-const LIGHT_MOOD_LABELS: Record<LightMood, string> = {
-  morning: "晨曦",
-  afternoon: "午后",
-  evening: "傍晚",
-};
-
 export function RelayWorkbench() {
   const router = useRouter();
   const [data, setData] = useState<WorkspaceSnapshot>(EMPTY_SNAPSHOT);
@@ -730,18 +724,6 @@ export function RelayWorkbench() {
 
             {/* Right Controls */}
             <div className="flex items-center gap-2 shrink-0">
-              {/* Auto Natural Sunlight Indicator (Beijing Time) */}
-              <div
-                title="随北京时间自动切换天光（05:00-12:00 晨曦 · 12:00-18:00 午后 · 18:00-05:00 傍晚）"
-                className="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/75 border border-[rgba(31,28,24,0.06)] text-[12px] text-[#635B52] select-none"
-              >
-                <span
-                  className="w-2 h-2 rounded-full"
-                  style={{ backgroundColor: "var(--mood-accent)" }}
-                />
-                <span>{LIGHT_MOOD_LABELS[lightMood]}</span>
-              </div>
-
               {/* 周报沉淀 */}
               <button
                 type="button"
