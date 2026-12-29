@@ -2,6 +2,7 @@ import Cocoa
 import WebKit
 import AVFoundation
 import Speech
+import UserNotifications
 
 private enum RelayConfig {
     static let defaultURLString = "https://relay-two-alpha.vercel.app"
@@ -19,7 +20,7 @@ private enum RelayConfig {
     }
 }
 
-final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, WKDownloadDelegate {
+final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, WKDownloadDelegate, UNUserNotificationCenterDelegate {
     private var window: NSWindow!
     private var webView: WKWebView!
     private var statusItem: NSStatusItem!
@@ -38,8 +39,10 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     private var isSpeechRunning = false
     private var isPushToTalkMode = false
     private var localKeyMonitor: Any?
+    private var deliveredReminderIds: Set<String> = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        UNUserNotificationCenter.current().delegate = self
         setupMainMenu()
         setupStatusBarItem()
         setupWindowAndWebView()
@@ -119,10 +122,12 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         let userContentController = WKUserContentController()
         userContentController.add(self, name: "relayTheme")
         userContentController.add(self, name: "dawnSpeech")
+        userContentController.add(self, name: "dawnNotify")
 
         let themeBridgeScript = """
         (function() {
           window.__dawnNativeSpeechVersion = 2;
+          window.__dawnNativeNotifyVersion = 1;
           function notifyTheme() {
             var t = document.documentElement.getAttribute('data-theme') || 'dark';
             if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.relayTheme) {
@@ -380,6 +385,13 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     // MARK: - Theme Sync & Native Speech Bridge
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        if message.name == "dawnNotify" {
+            DispatchQueue.main.async { [weak self] in
+                self?.handleNotifyMessage(message.body)
+            }
+            return
+        }
+
         if message.name == "dawnSpeech", let action = message.body as? String {
             DispatchQueue.main.async { [weak self] in
                 guard let self = self else { return }
@@ -582,6 +594,310 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
                 sendSpeechEvent(["type": "end"])
             }
         }
+    }
+
+    // MARK: - Native macOS UserNotifications Bridge
+
+    private func mapAuthorizationStatus(_ status: UNAuthorizationStatus) -> String {
+        switch status {
+        case .authorized:
+            return "authorized"
+        case .denied:
+            return "denied"
+        case .provisional:
+            return "provisional"
+        case .notDetermined:
+            return "notDetermined"
+        @unknown default:
+            return "notDetermined"
+        }
+    }
+
+    private func sendNotifyEvent(_ payload: [String: Any]) {
+        guard let data = try? JSONSerialization.data(withJSONObject: payload),
+              let json = String(data: data, encoding: .utf8) else { return }
+        DispatchQueue.main.async { [weak self] in
+            self?.webView?.evaluateJavaScript(
+                "window.__dawnNativeNotify && window.__dawnNativeNotify(\(json));",
+                completionHandler: nil
+            )
+        }
+    }
+
+    private func handleNotifyMessage(_ body: Any) {
+        var payload: [String: Any]?
+        if let dict = body as? [String: Any] {
+            payload = dict
+        } else if let str = body as? String,
+                  let data = str.data(using: .utf8),
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            payload = obj
+        }
+        guard let req = payload, let action = req["action"] as? String else { return }
+
+        switch action {
+        case "get_status":
+            UNUserNotificationCenter.current().getNotificationSettings { [weak self] settings in
+                guard let self = self else { return }
+                self.sendNotifyEvent([
+                    "type": "status",
+                    "status": self.mapAuthorizationStatus(settings.authorizationStatus)
+                ])
+            }
+
+        case "request_permission":
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { [weak self] granted, error in
+                guard let self = self else { return }
+                UNUserNotificationCenter.current().getNotificationSettings { settings in
+                    var ev: [String: Any] = [
+                        "type": "permission",
+                        "granted": granted,
+                        "status": self.mapAuthorizationStatus(settings.authorizationStatus)
+                    ]
+                    if let error = error {
+                        ev["message"] = error.localizedDescription
+                    }
+                    self.sendNotifyEvent(ev)
+                }
+            }
+
+        case "open_settings":
+            if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
+                NSWorkspace.shared.open(url)
+            }
+
+        case "test":
+            let sound = (req["sound"] as? Bool) ?? true
+            let leadMinutes = (req["leadMinutes"] as? Int) ?? 10
+            sendTestNotification(sound: sound, leadMinutes: leadMinutes)
+
+        case "sync":
+            let enabled = (req["enabled"] as? Bool) ?? true
+            let sound = (req["sound"] as? Bool) ?? true
+            let items = (req["items"] as? [[String: Any]]) ?? []
+            syncScheduledNotifications(enabled: enabled, sound: sound, items: items)
+
+        default:
+            break
+        }
+    }
+
+    private func sendTestNotification(sound: Bool, leadMinutes: Int) {
+        let center = UNUserNotificationCenter.current()
+        center.getNotificationSettings { [weak self] settings in
+            guard let self = self else { return }
+            let scheduleNow: () -> Void = {
+                let content = UNMutableNotificationContent()
+                content.title = "Dawn 日程提醒测试"
+                content.subtitle = "提前 \(leadMinutes) 分钟提醒已就绪"
+                content.body = "有时间设定的待办将在开始前 \(leadMinutes) 分钟通过 macOS 系统通知提醒你"
+                if sound {
+                    content.sound = .default
+                }
+                content.userInfo = ["isTest": true]
+
+                let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
+                let request = UNNotificationRequest(
+                    identifier: "dawn-test-\(Int(Date().timeIntervalSince1970))",
+                    content: content,
+                    trigger: trigger
+                )
+                center.add(request) { error in
+                    if let error = error {
+                        self.sendNotifyEvent([
+                            "type": "test_result",
+                            "ok": false,
+                            "status": "authorized",
+                            "message": "发送测试通知失败：\(error.localizedDescription)"
+                        ])
+                    } else {
+                        self.sendNotifyEvent([
+                            "type": "test_result",
+                            "ok": true,
+                            "status": "authorized",
+                            "message": "已发送系统测试通知，请留意屏幕右上角"
+                        ])
+                    }
+                }
+            }
+
+            switch settings.authorizationStatus {
+            case .authorized, .provisional:
+                scheduleNow()
+            case .notDetermined:
+                center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, error in
+                    if granted {
+                        scheduleNow()
+                    } else {
+                        self.sendNotifyEvent([
+                            "type": "test_result",
+                            "ok": false,
+                            "status": "denied",
+                            "message": error?.localizedDescription ?? "未获得系统通知权限，请在系统设置中允许 Dawn 发送通知"
+                        ])
+                    }
+                }
+            case .denied:
+                self.sendNotifyEvent([
+                    "type": "test_result",
+                    "ok": false,
+                    "status": "denied",
+                    "message": "系统通知权限已关闭，请前往「系统设置 → 通知 → Dawn」开启"
+                ])
+            @unknown default:
+                self.sendNotifyEvent([
+                    "type": "test_result",
+                    "ok": false,
+                    "status": "notDetermined",
+                    "message": "暂无法获取系统通知权限状态"
+                ])
+            }
+        }
+    }
+
+    private func syncScheduledNotifications(enabled: Bool, sound: Bool, items: [[String: Any]]) {
+        let center = UNUserNotificationCenter.current()
+        center.getPendingNotificationRequests { [weak self] existing in
+            guard let self = self else { return }
+            let dawnIds = existing
+                .map { $0.identifier }
+                .filter { $0.hasPrefix("dawn-task-") }
+            if !dawnIds.isEmpty {
+                center.removePendingNotificationRequests(withIdentifiers: dawnIds)
+            }
+
+            guard enabled, !items.isEmpty else {
+                center.getNotificationSettings { settings in
+                    self.sendNotifyEvent([
+                        "type": "synced",
+                        "count": 0,
+                        "status": self.mapAuthorizationStatus(settings.authorizationStatus)
+                    ])
+                }
+                return
+            }
+
+            let scheduleAll: () -> Void = {
+                let nowMs = Date().timeIntervalSince1970 * 1000.0
+                let calendar = Calendar.current
+                var scheduledCount = 0
+
+                for item in items.prefix(40) {
+                    guard let id = item["id"] as? String,
+                          let title = item["title"] as? String,
+                          let fireAtMs = item["fireAtMs"] as? Double else { continue }
+
+                    // Skip reminders already more than 45s in the past or already fired
+                    let notifId = "dawn-task-\(id)"
+                    if fireAtMs < nowMs - 45_000 { continue }
+                    if self.deliveredReminderIds.contains(notifId) { continue }
+
+                    let content = UNMutableNotificationContent()
+                    content.title = title
+                    if let subtitle = item["subtitle"] as? String, !subtitle.isEmpty {
+                        content.subtitle = subtitle
+                    }
+                    if let body = item["body"] as? String, !body.isEmpty {
+                        content.body = body
+                    }
+                    if sound {
+                        content.sound = .default
+                    }
+                    if let taskId = item["taskId"] as? String {
+                        content.userInfo = ["taskId": taskId]
+                    }
+
+                    let trigger: UNNotificationTrigger
+                    if fireAtMs <= nowMs + 1500 {
+                        self.deliveredReminderIds.insert(notifId)
+                        trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
+                    } else {
+                        let fireDate = Date(timeIntervalSince1970: fireAtMs / 1000.0)
+                        let comps = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: fireDate)
+                        trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
+                    }
+
+                    let request = UNNotificationRequest(
+                        identifier: notifId,
+                        content: content,
+                        trigger: trigger
+                    )
+                    center.add(request, withCompletionHandler: nil)
+                    scheduledCount += 1
+                }
+
+                self.sendNotifyEvent([
+                    "type": "synced",
+                    "count": scheduledCount,
+                    "status": "authorized"
+                ])
+            }
+
+            center.getNotificationSettings { settings in
+                switch settings.authorizationStatus {
+                case .authorized, .provisional:
+                    scheduleAll()
+                case .notDetermined:
+                    center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+                        if granted {
+                            scheduleAll()
+                        } else {
+                            self.sendNotifyEvent([
+                                "type": "synced",
+                                "count": 0,
+                                "status": "denied"
+                            ])
+                        }
+                    }
+                case .denied:
+                    self.sendNotifyEvent([
+                        "type": "synced",
+                        "count": 0,
+                        "status": "denied"
+                    ])
+                @unknown default:
+                    break
+                }
+            }
+        }
+    }
+
+    // Always display banner + sound even when Dawn is the active foreground window
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        let notifId = notification.request.identifier
+        if notifId.hasPrefix("dawn-task-") {
+            deliveredReminderIds.insert(notifId)
+        }
+        if notification.request.content.sound != nil {
+            completionHandler([.banner, .sound, .list])
+        } else {
+            completionHandler([.banner, .list])
+        }
+    }
+
+    // Clicking a macOS notification brings Dawn to front and focuses the task
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        let taskId = response.notification.request.content.userInfo["taskId"] as? String
+        DispatchQueue.main.async { [weak self] in
+            self?.showMainWindow()
+            if let taskId = taskId,
+               let data = try? JSONSerialization.data(withJSONObject: ["type": "clicked", "taskId": taskId]),
+               let json = String(data: data, encoding: .utf8) {
+                self?.webView?.evaluateJavaScript(
+                    "window.__dawnNativeNotify && window.__dawnNativeNotify(\(json));",
+                    completionHandler: nil
+                )
+            }
+        }
+        completionHandler()
     }
 
     // MARK: - Media Capture Permissions (WebKit Microphone)

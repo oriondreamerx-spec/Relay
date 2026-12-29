@@ -1,8 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  Bell,
+  BellOff,
   History,
   Keyboard,
   LogOut,
@@ -38,6 +40,7 @@ import { MatterDrawer } from "@/components/modals/MatterDrawer";
 import { ReviewModal } from "@/components/modals/ReviewModal";
 import { EventHistoryDrawer } from "@/components/modals/EventHistoryDrawer";
 import { ShortcutSettingsModal } from "@/components/modals/ShortcutSettingsModal";
+import { ReminderSettingsModal } from "@/components/modals/ReminderSettingsModal";
 import { SettingsDrawer } from "@/components/settings/SettingsDrawer";
 import {
   DEFAULT_SHORTCUT_SETTINGS,
@@ -45,6 +48,26 @@ import {
   saveShortcutSettings,
   type ShortcutSettings,
 } from "@/lib/shortcuts";
+import {
+  DEFAULT_REMINDER_SETTINGS,
+  computeUpcomingReminders,
+  fireBrowserNotification,
+  getBrowserNotifyStatus,
+  hasBrowserReminderFired,
+  isNativeNotifyAvailable,
+  loadReminderSettings,
+  markBrowserReminderFired,
+  openNativeNotifySettings,
+  requestBrowserNotifyPermission,
+  requestNativeNotifyPermission,
+  requestNativeNotifyStatus,
+  saveReminderSettings,
+  sendNativeTestReminder,
+  syncNativeReminders,
+  type NativeNotifyEvent,
+  type NotifyPermissionStatus,
+  type ReminderSettings,
+} from "@/lib/reminders";
 import {
   DynamicIsland,
   type DynamicIslandContext,
@@ -88,19 +111,41 @@ export function RelayWorkbench() {
   const [reviewOpen, setReviewOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [remindersOpen, setRemindersOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<"models" | "account">("models");
   const [shortcutSettings, setShortcutSettings] = useState<ShortcutSettings>(
     DEFAULT_SHORTCUT_SETTINGS
   );
+  const [reminderSettings, setReminderSettings] = useState<ReminderSettings>(
+    DEFAULT_REMINDER_SETTINGS
+  );
+  const [isNativeNotifyApp, setIsNativeNotifyApp] = useState(false);
+  const [notifyPermission, setNotifyPermission] =
+    useState<NotifyPermissionStatus>("notDetermined");
+  const [nativeSyncedCount, setNativeSyncedCount] = useState(0);
+  const [reminderTestFeedback, setReminderTestFeedback] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+  const [reminderNowMs, setReminderNowMs] = useState<number>(() => Date.now());
+  const tasksRef = useRef<Task[]>(data.tasks);
+  tasksRef.current = data.tasks;
 
   useEffect(() => {
     setShortcutSettings(loadShortcutSettings());
+    setReminderSettings(loadReminderSettings());
   }, []);
 
   const handleShortcutSettingsChange = useCallback((next: ShortcutSettings) => {
     setShortcutSettings(next);
     saveShortcutSettings(next);
+  }, []);
+
+  const handleReminderSettingsChange = useCallback((next: ReminderSettings) => {
+    setReminderSettings(next);
+    saveReminderSettings(next);
+    setReminderTestFeedback(null);
   }, []);
 
   // Dynamic Island external triggers
@@ -526,6 +571,201 @@ export function RelayWorkbench() {
     [fetchWorkspace, handleRestoreMatter, notify, triggerIslandResult]
   );
 
+  const handleFocusTaskFromNotification = useCallback(
+    (taskId: string) => {
+      const target = tasksRef.current.find((t) => t.id === taskId);
+      setActiveView("overview");
+      if (target?.matter_id) {
+        setOpenDrawerMatterId(target.matter_id);
+      }
+      flashCards(["card-today-focus"]);
+    },
+    [flashCards]
+  );
+
+  // Periodic reminder clock tick (keeps upcoming reminder list fresh)
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setReminderNowMs(Date.now());
+    }, 30_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const upcomingReminders = useMemo(
+    () =>
+      computeUpcomingReminders({
+        tasks: data.tasks,
+        matters: data.matters,
+        settings: reminderSettings,
+        serverDate: data.serverDate,
+        timezone: data.timezone,
+        nowMs: reminderNowMs,
+      }),
+    [
+      data.tasks,
+      data.matters,
+      reminderSettings,
+      data.serverDate,
+      data.timezone,
+      reminderNowMs,
+    ]
+  );
+
+  // Native macOS notification bridge & permission sync
+  useEffect(() => {
+    const native = isNativeNotifyAvailable();
+    setIsNativeNotifyApp(native);
+
+    if (!native) {
+      setNotifyPermission(getBrowserNotifyStatus());
+      return;
+    }
+
+    const win = window as unknown as {
+      __dawnNativeNotify?: (ev: NativeNotifyEvent) => void;
+    };
+    const prevHandler = win.__dawnNativeNotify;
+
+    win.__dawnNativeNotify = (ev: NativeNotifyEvent) => {
+      if (ev.type === "status") {
+        setNotifyPermission(ev.status);
+      } else if (ev.type === "permission") {
+        setNotifyPermission(ev.status);
+        if (ev.granted) {
+          notify("已开启 macOS 系统通知权限");
+        } else if (ev.message) {
+          notify(ev.message);
+        }
+      } else if (ev.type === "synced") {
+        setNotifyPermission(ev.status);
+        setNativeSyncedCount(ev.count);
+      } else if (ev.type === "test_result") {
+        setNotifyPermission(ev.status);
+        const msg =
+          ev.message ||
+          (ev.ok ? "已发送测试通知，请留意屏幕右上角" : "测试通知发送失败");
+        setReminderTestFeedback({ ok: ev.ok, message: msg });
+        notify(msg);
+      } else if (ev.type === "clicked" && ev.taskId) {
+        handleFocusTaskFromNotification(ev.taskId);
+      }
+    };
+
+    requestNativeNotifyStatus();
+
+    const onRefreshStatus = () => {
+      if (document.visibilityState === "visible") {
+        requestNativeNotifyStatus();
+      }
+    };
+    window.addEventListener("focus", requestNativeNotifyStatus);
+    document.addEventListener("visibilitychange", onRefreshStatus);
+
+    return () => {
+      win.__dawnNativeNotify = prevHandler;
+      window.removeEventListener("focus", requestNativeNotifyStatus);
+      document.removeEventListener("visibilitychange", onRefreshStatus);
+    };
+  }, [handleFocusTaskFromNotification, notify]);
+
+  // Refresh permission status when opening ReminderSettingsModal
+  useEffect(() => {
+    if (!remindersOpen) return;
+    setReminderNowMs(Date.now());
+    setReminderTestFeedback(null);
+    if (isNativeNotifyAvailable()) {
+      setIsNativeNotifyApp(true);
+      requestNativeNotifyStatus();
+    } else {
+      setNotifyPermission(getBrowserNotifyStatus());
+    }
+  }, [remindersOpen]);
+
+  // Sync scheduled reminders to macOS native UNUserNotificationCenter
+  useEffect(() => {
+    if (loading || !isNativeNotifyApp) return;
+    syncNativeReminders(upcomingReminders, reminderSettings);
+  }, [loading, isNativeNotifyApp, upcomingReminders, reminderSettings]);
+
+  // Browser fallback reminder ticker (when running in Chrome/Safari instead of Dawn.app)
+  useEffect(() => {
+    if (loading || isNativeNotifyApp || !reminderSettings.enabled) return;
+
+    const checkDue = () => {
+      const now = Date.now();
+      for (const item of upcomingReminders) {
+        if (item.fireAtMs <= now && item.dueMs > now) {
+          if (hasBrowserReminderFired(item.id)) continue;
+          markBrowserReminderFired(item.id);
+          fireBrowserNotification(
+            item.title,
+            `${item.subtitle} · ${item.body}`,
+            () => handleFocusTaskFromNotification(item.taskId)
+          );
+          triggerIslandResult(`${item.title}（${item.dueTimeHM} 开始）`);
+        }
+      }
+    };
+
+    checkDue();
+    const timer = setInterval(checkDue, 15_000);
+    return () => clearInterval(timer);
+  }, [
+    loading,
+    isNativeNotifyApp,
+    reminderSettings.enabled,
+    upcomingReminders,
+    handleFocusTaskFromNotification,
+    triggerIslandResult,
+  ]);
+
+  const handleRequestNotifyPermission = useCallback(async () => {
+    if (isNativeNotifyApp) {
+      requestNativeNotifyPermission();
+      return;
+    }
+    const status = await requestBrowserNotifyPermission();
+    setNotifyPermission(status);
+    if (status === "authorized") {
+      notify("已开启浏览器通知权限");
+    } else if (status === "denied") {
+      notify("浏览器通知权限已被禁止，请在地址栏权限设置中开启");
+    }
+  }, [isNativeNotifyApp, notify]);
+
+  const handleSendTestReminder = useCallback(async () => {
+    setReminderTestFeedback(null);
+    if (isNativeNotifyApp) {
+      sendNativeTestReminder(reminderSettings);
+      return;
+    }
+
+    let status = getBrowserNotifyStatus();
+    if (status === "notDetermined") {
+      status = await requestBrowserNotifyPermission();
+      setNotifyPermission(status);
+    }
+    if (status !== "authorized") {
+      const msg =
+        status === "unsupported"
+          ? "当前浏览器不支持系统通知，建议在 macOS Dawn.app 中使用"
+          : "浏览器通知权限未开启，请先允许本站通知";
+      setReminderTestFeedback({ ok: false, message: msg });
+      notify(msg);
+      return;
+    }
+
+    const ok = fireBrowserNotification(
+      "Dawn 日程提醒测试",
+      `提前 ${reminderSettings.leadMinutes} 分钟提醒已就绪`
+    );
+    const msg = ok
+      ? "已发送浏览器测试通知，请留意屏幕右上角"
+      : "测试通知发送失败，请检查系统或浏览器通知设置";
+    setReminderTestFeedback({ ok, message: msg });
+    notify(msg);
+  }, [isNativeNotifyApp, reminderSettings, notify]);
+
   const handleOpenArchivedMatters = useCallback(() => {
     setActiveView("matters");
     setExpandArchivedSignal((n) => n + 1);
@@ -767,7 +1007,29 @@ export function RelayWorkbench() {
                 <span>周报沉淀</span>
               </button>
 
-              {/* 快捷设置、操作日志、账户与模型设置 & 锁定退出 */}
+              {/* 日程消息提醒、快捷设置、操作日志、账户与模型设置 & 锁定退出 */}
+              <button
+                type="button"
+                onClick={() => setRemindersOpen(true)}
+                title={
+                  reminderSettings.enabled
+                    ? `日程消息提醒（提前 ${reminderSettings.leadMinutes} 分钟）`
+                    : "日程消息提醒（已暂停）"
+                }
+                aria-label="日程消息提醒设置"
+                className="relative w-[34px] h-[34px] rounded-full bg-white/80 hover:bg-white border border-[rgba(31,28,24,0.07)] text-[#635B52] hover:text-[#1F1C18] flex items-center justify-center transition-colors cursor-pointer"
+              >
+                {reminderSettings.enabled ? (
+                  <Bell size={14} strokeWidth={1.6} />
+                ) : (
+                  <BellOff size={14} strokeWidth={1.6} className="opacity-60" />
+                )}
+                {reminderSettings.enabled && notifyPermission === "denied" ? (
+                  <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[#E5A24B]" />
+                ) : reminderSettings.enabled && upcomingReminders.length > 0 ? (
+                  <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[#6B7C6E]" />
+                ) : null}
+              </button>
               <button
                 type="button"
                 onClick={() => setShortcutsOpen(true)}
@@ -956,6 +1218,23 @@ export function RelayWorkbench() {
           settings={shortcutSettings}
           onChange={handleShortcutSettingsChange}
           onClose={() => setShortcutsOpen(false)}
+        />
+
+        {/* Schedule Reminder Settings Modal */}
+        <ReminderSettingsModal
+          open={remindersOpen}
+          settings={reminderSettings}
+          isNativeApp={isNativeNotifyApp}
+          permissionStatus={notifyPermission}
+          syncedCount={nativeSyncedCount}
+          upcomingReminders={upcomingReminders}
+          testFeedback={reminderTestFeedback}
+          onChange={handleReminderSettingsChange}
+          onRequestPermission={() => void handleRequestNotifyPermission()}
+          onOpenSystemSettings={() => openNativeNotifySettings()}
+          onSendTest={() => void handleSendTestReminder()}
+          onSelectTask={handleFocusTaskFromNotification}
+          onClose={() => setRemindersOpen(false)}
         />
 
         {/* Account & Model Settings Slide-over Drawer */}
