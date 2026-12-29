@@ -13,6 +13,7 @@ import {
   Plus,
   RotateCcw,
   Sparkles,
+  Zap,
 } from "lucide-react";
 import type {
   ActiveStreamContext,
@@ -90,6 +91,9 @@ interface DynamicIslandProps {
   onFocusSuggested: (count: number) => Promise<void>;
   onUndoEvent: (eventId: string) => Promise<void>;
   onOpenSettings?: (tab?: "models" | "account") => void;
+  hasAuthorizedGradesSkill?: boolean;
+  localBridgeReady?: boolean;
+  onOpenSkillDrawer?: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -229,6 +233,9 @@ export function DynamicIsland({
   onFocusSuggested,
   onUndoEvent,
   onOpenSettings,
+  hasAuthorizedGradesSkill = false,
+  localBridgeReady = false,
+  onOpenSkillDrawer,
   onNotify,
 }: DynamicIslandProps) {
   // Dimension 1: Island visual form
@@ -1532,6 +1539,16 @@ export function DynamicIsland({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tasks, serverDate, timezone, mode]);
 
+  // Non-invasive local skill intent match (pure client-side keyword match, zero cloud upload)
+  const showLocalGradesSkillPill = useMemo(() => {
+    if (!hasAuthorizedGradesSkill || !localBridgeReady || !onOpenSkillDrawer) {
+      return false;
+    }
+    const q = input.trim();
+    if (!q) return false;
+    return /下载成绩单|批量下成绩单|拉成绩单|教务系统成绩|成绩单/.test(q);
+  }, [hasAuthorizedGradesSkill, localBridgeReady, onOpenSkillDrawer, input]);
+
   // Geometry & progress calculations
   const geom = getIslandGeometry(mode, {
     isBusy: isQueueBusy,
@@ -2016,8 +2033,22 @@ export function DynamicIsland({
                   </button>
                 </div>
 
-                {/* 单行动态快捷胶囊（冷启动自动退场 + 3 个真实动态坑位） */}
+                {/* 单行动态快捷胶囊（冷启动自动退场 + 3 个真实动态坑位 + 可选本地技能胶囊） */}
                 <div className="flex flex-nowrap items-center gap-2 overflow-x-auto no-scrollbar">
+                  {showLocalGradesSkillPill && onOpenSkillDrawer && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInput("");
+                        collapseToIdle();
+                        onOpenSkillDrawer();
+                      }}
+                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[#FAF6F0] bg-[#D46A43]/85 hover:bg-[#D46A43] border border-[#F5B097]/40 px-2.5 py-1 rounded-full transition-all active:scale-[0.98] cursor-pointer"
+                    >
+                      <Zap size={12} strokeWidth={1.8} className="shrink-0" />
+                      <span>批量下载成绩单</span>
+                    </button>
+                  )}
                   {isColdStart ? (
                     COLD_START_EXAMPLES.map((example) => (
                       <button

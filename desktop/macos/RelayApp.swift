@@ -3,11 +3,13 @@ import WebKit
 import AVFoundation
 import Speech
 import UserNotifications
+import Security
 
 private enum RelayConfig {
     static let defaultURLString = "https://relay-two-alpha.vercel.app"
     static let bundleName = "Dawn"
     static let windowAutosaveName = "DawnMainWindow"
+    static let localEnginePort = 8765
     static let darkBackground = NSColor(srgbRed: 0x1a / 255.0, green: 0x17 / 255.0, blue: 0x14 / 255.0, alpha: 1.0)
     static let lightBackground = NSColor(srgbRed: 0xfa / 255.0, green: 0xf6 / 255.0, blue: 0xf0 / 255.0, alpha: 1.0)
 
@@ -18,6 +20,257 @@ private enum RelayConfig {
         }
         return URL(string: defaultURLString)!
     }
+
+    static var allowedBridgeOrigins: [String] {
+        var origins = Set<String>([
+            "https://relay-two-alpha.vercel.app",
+            "http://localhost:3000",
+            "http://127.0.0.1:3000",
+        ])
+        if let scheme = startURL.scheme, let host = startURL.host {
+            if let port = startURL.port {
+                origins.insert("\(scheme)://\(host):\(port)")
+            } else {
+                origins.insert("\(scheme)://\(host)")
+            }
+        }
+        if let extra = ProcessInfo.processInfo.environment["DAWN_ALLOWED_ORIGINS"] {
+            for part in extra.split(separator: ",") {
+                let cleaned = part.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !cleaned.isEmpty {
+                    origins.insert(cleaned)
+                }
+            }
+        }
+        return Array(origins).sorted()
+    }
+}
+
+private final class LocalEngineSupervisor {
+    enum Status {
+        case running(port: Int)
+        case notInstalled
+        case stopped
+
+        var menuTitle: String {
+            switch self {
+            case .running(let port):
+                return "本地技能引擎：运行中 (127.0.0.1:\(port))"
+            case .notInstalled:
+                return "本地技能引擎：未安装"
+            case .stopped:
+                return "本地技能引擎：未启动"
+            }
+        }
+    }
+
+    let bridgeToken: String
+    let port: Int
+    var onStatusChange: ((Status) -> Void)?
+
+    private var process: Process?
+    private var logHandle: FileHandle?
+    private(set) var status: Status = .stopped {
+        didSet {
+            let current = status
+            DispatchQueue.main.async { [weak self] in
+                self?.onStatusChange?(current)
+            }
+        }
+    }
+
+    init(port: Int = RelayConfig.localEnginePort) {
+        self.port = port
+        self.bridgeToken = Self.generateRandomHexToken(byteCount: 32)
+    }
+
+    private static func generateRandomHexToken(byteCount: Int) -> String {
+        var bytes = [UInt8](repeating: 0, count: byteCount)
+        let rc = SecRandomCopyBytes(kSecRandomDefault, byteCount, &bytes)
+        if rc == errSecSuccess {
+            return bytes.map { String(format: "%02x", $0) }.joined()
+        }
+        return UUID().uuidString.replacingOccurrences(of: "-", with: "")
+            + UUID().uuidString.replacingOccurrences(of: "-", with: "")
+    }
+
+    var logFileURL: URL {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        return home
+            .appendingPathComponent("Library", isDirectory: true)
+            .appendingPathComponent("Logs", isDirectory: true)
+            .appendingPathComponent("Dawn", isDirectory: true)
+            .appendingPathComponent("local-engine.log", isDirectory: false)
+    }
+
+    var gradesFolderURL: URL {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let preferred = home
+            .appendingPathComponent("Downloads", isDirectory: true)
+            .appendingPathComponent("Dawn_成绩单", isDirectory: true)
+        if FileManager.default.fileExists(atPath: preferred.path) {
+            return preferred
+        }
+        return home.appendingPathComponent("Downloads", isDirectory: true)
+    }
+
+    private func resolveEngineExecutable() -> (python: URL, script: URL)? {
+        let fm = FileManager.default
+        let env = ProcessInfo.processInfo.environment
+
+        // 1. Explicit DAWN_ENGINE_PYTHON env var (for development / debugging)
+        if let customPy = env["DAWN_ENGINE_PYTHON"], !customPy.isEmpty,
+           fm.isExecutableFile(atPath: customPy) {
+            let pyURL = URL(fileURLWithPath: customPy)
+            if let customScript = env["DAWN_ENGINE_SCRIPT"], !customScript.isEmpty,
+               fm.fileExists(atPath: customScript) {
+                return (pyURL, URL(fileURLWithPath: customScript))
+            }
+            let engineRoot = pyURL
+                .deletingLastPathComponent() // bin
+                .deletingLastPathComponent() // .venv
+                .deletingLastPathComponent() // local-engine
+            let scriptURL = engineRoot.appendingPathComponent("run.py")
+            if fm.fileExists(atPath: scriptURL.path) {
+                return (pyURL, scriptURL)
+            }
+        }
+
+        // 2. Project development paths (DAWN_ENGINE_DIR or walking parents of Dawn.app / cwd)
+        var candidateRoots: [URL] = []
+        if let envDir = env["DAWN_ENGINE_DIR"], !envDir.isEmpty {
+            candidateRoots.append(URL(fileURLWithPath: envDir, isDirectory: true))
+        }
+
+        var cursor = Bundle.main.bundleURL
+        for _ in 0..<6 {
+            cursor = cursor.deletingLastPathComponent()
+            candidateRoots.append(cursor.appendingPathComponent("local-engine", isDirectory: true))
+        }
+        let cwd = URL(fileURLWithPath: fm.currentDirectoryPath, isDirectory: true)
+        candidateRoots.append(cwd.appendingPathComponent("local-engine", isDirectory: true))
+
+        // 3. Installed user Application Support path
+        let appSupport = fm.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library", isDirectory: true)
+            .appendingPathComponent("Application Support", isDirectory: true)
+            .appendingPathComponent("Dawn", isDirectory: true)
+            .appendingPathComponent("engine", isDirectory: true)
+        candidateRoots.append(appSupport)
+
+        for root in candidateRoots {
+            let py = root
+                .appendingPathComponent(".venv", isDirectory: true)
+                .appendingPathComponent("bin", isDirectory: true)
+                .appendingPathComponent("python", isDirectory: false)
+            let script = root.appendingPathComponent("run.py", isDirectory: false)
+            if fm.isExecutableFile(atPath: py.path) && fm.fileExists(atPath: script.path) {
+                return (py, script)
+            }
+        }
+
+        return nil
+    }
+
+    func start() {
+        stop()
+
+        guard let target = resolveEngineExecutable() else {
+            status = .notInstalled
+            return
+        }
+
+        let fm = FileManager.default
+        let logDir = logFileURL.deletingLastPathComponent()
+        try? fm.createDirectory(at: logDir, withIntermediateDirectories: true)
+        if !fm.fileExists(atPath: logFileURL.path) {
+            fm.createFile(atPath: logFileURL.path, contents: nil)
+        }
+
+        let handle = try? FileHandle(forWritingTo: logFileURL)
+        handle?.seekToEndOfFile()
+        logHandle = handle
+
+        let proc = Process()
+        proc.executableURL = target.python
+        proc.arguments = [target.script.path]
+        proc.currentDirectoryURL = target.script.deletingLastPathComponent()
+
+        var env = ProcessInfo.processInfo.environment
+        env["DAWN_BRIDGE_TOKEN"] = bridgeToken
+        env["DAWN_ENGINE_PORT"] = String(port)
+        env["DAWN_ALLOWED_ORIGINS"] = RelayConfig.allowedBridgeOrigins.joined(separator: ",")
+        env["PYTHONUNBUFFERED"] = "1"
+        proc.environment = env
+
+        if let handle = handle {
+            proc.standardOutput = handle
+            proc.standardError = handle
+        }
+
+        proc.terminationHandler = { [weak self] terminated in
+            guard let self = self else { return }
+            if self.process === terminated {
+                self.process = nil
+                self.status = .stopped
+            }
+        }
+
+        do {
+            try proc.run()
+            self.process = proc
+            self.status = .running(port: port)
+        } catch {
+            self.process = nil
+            self.status = .stopped
+        }
+    }
+
+    func stop() {
+        guard let proc = process else {
+            if let handle = logHandle {
+                try? handle.close()
+                logHandle = nil
+            }
+            return
+        }
+        process = nil
+        if proc.isRunning {
+            proc.terminate()
+            let deadline = Date().addingTimeInterval(1.5)
+            while proc.isRunning && Date() < deadline {
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+            if proc.isRunning {
+                kill(proc.processIdentifier, SIGKILL)
+            }
+        }
+        if let handle = logHandle {
+            try? handle.close()
+            logHandle = nil
+        }
+        status = .stopped
+    }
+
+    func restart() {
+        stop()
+        start()
+    }
+
+    func openLogFile() {
+        let fm = FileManager.default
+        if fm.fileExists(atPath: logFileURL.path) {
+            NSWorkspace.shared.open(logFileURL)
+        } else {
+            let dir = logFileURL.deletingLastPathComponent()
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            NSWorkspace.shared.open(dir)
+        }
+    }
+
+    func openGradesFolder() {
+        NSWorkspace.shared.open(gradesFolderURL)
+    }
 }
 
 final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, WKDownloadDelegate, UNUserNotificationCenterDelegate {
@@ -25,6 +278,8 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     private var webView: WKWebView!
     private var statusItem: NSStatusItem!
     private var statusMenu: NSMenu!
+    private var engineStatusMenuItem: NSMenuItem?
+    private let localEngine = LocalEngineSupervisor()
     private var isQuitting = false
     private var downloadDestinations: [ObjectIdentifier: URL] = [:]
 
@@ -45,6 +300,10 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         UNUserNotificationCenter.current().delegate = self
         setupMainMenu()
         setupStatusBarItem()
+        localEngine.onStatusChange = { [weak self] status in
+            self?.engineStatusMenuItem?.title = status.menuTitle
+        }
+        localEngine.start()
         setupWindowAndWebView()
         setupModifierComboMonitor()
         loadHomePage()
@@ -83,7 +342,12 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         isQuitting = true
+        localEngine.stop()
         return .terminateNow
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        localEngine.stop()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -145,6 +409,37 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         """
         userContentController.addUserScript(
             WKUserScript(source: themeBridgeScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
+        )
+
+        // Inject read-only local skill bridge token strictly for allowlisted Dawn origins
+        let allowedOriginsJSON: String = {
+            if let data = try? JSONSerialization.data(withJSONObject: RelayConfig.allowedBridgeOrigins),
+               let str = String(data: data, encoding: .utf8) {
+                return str
+            }
+            return "[]"
+        }()
+        let bridgeInjectScript = """
+        (function() {
+          try {
+            var allowed = \(allowedOriginsJSON);
+            if (allowed.indexOf(window.location.origin) === -1) return;
+            Object.defineProperty(window, '__DAWN_BRIDGE__', {
+              value: Object.freeze({
+                baseUrl: 'http://127.0.0.1:\(localEngine.port)',
+                wsUrl: 'ws://127.0.0.1:\(localEngine.port)/ws/execution',
+                token: '\(localEngine.bridgeToken)',
+                platform: 'macos'
+              }),
+              writable: false,
+              configurable: false,
+              enumerable: false
+            });
+          } catch (e) {}
+        })();
+        """
+        userContentController.addUserScript(
+            WKUserScript(source: bridgeInjectScript, injectionTime: .atDocumentStart, forMainFrameOnly: true)
         )
 
         let config = WKWebViewConfiguration()
@@ -227,8 +522,21 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         webView.pageZoom = 1.0
     }
 
+    @objc private func restartLocalEngine() {
+        localEngine.restart()
+    }
+
+    @objc private func openLocalEngineLog() {
+        localEngine.openLogFile()
+    }
+
+    @objc private func openGradesDownloadFolder() {
+        localEngine.openGradesFolder()
+    }
+
     @objc private func quitApp() {
         isQuitting = true
+        localEngine.stop()
         NSApp.terminate(nil)
     }
 
@@ -256,6 +564,25 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         let browserItem = NSMenuItem(title: "在浏览器中打开", action: #selector(openInDefaultBrowser), keyEquivalent: "")
         browserItem.target = self
         statusMenu.addItem(browserItem)
+
+        statusMenu.addItem(.separator())
+
+        let engineStatusItem = NSMenuItem(title: localEngine.status.menuTitle, action: nil, keyEquivalent: "")
+        engineStatusItem.isEnabled = false
+        statusMenu.addItem(engineStatusItem)
+        engineStatusMenuItem = engineStatusItem
+
+        let restartEngineItem = NSMenuItem(title: "重启本地技能引擎", action: #selector(restartLocalEngine), keyEquivalent: "")
+        restartEngineItem.target = self
+        statusMenu.addItem(restartEngineItem)
+
+        let openLogItem = NSMenuItem(title: "查看引擎日志", action: #selector(openLocalEngineLog), keyEquivalent: "")
+        openLogItem.target = self
+        statusMenu.addItem(openLogItem)
+
+        let openFolderItem = NSMenuItem(title: "打开成绩单目录", action: #selector(openGradesDownloadFolder), keyEquivalent: "")
+        openFolderItem.target = self
+        statusMenu.addItem(openFolderItem)
 
         statusMenu.addItem(.separator())
 

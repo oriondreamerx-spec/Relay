@@ -25,6 +25,7 @@ swiftc -O \
   -framework AVFoundation \
   -framework Speech \
   -framework UserNotifications \
+  -framework Security \
   "$SCRIPT_DIR/RelayApp.swift" \
   -o "$APP_BUNDLE/Contents/MacOS/Dawn"
 

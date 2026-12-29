@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { PROVIDER_PRESETS, getDefaultBaseUrl } from "@/lib/llm/presets";
+import type { LocalBridgeState } from "@/hooks/useLocalBridge";
 import type {
   ModelTier,
   ProviderId,
@@ -25,6 +26,7 @@ import type {
 interface SettingsDrawerProps {
   open: boolean;
   initialTab?: "models" | "account";
+  bridge?: LocalBridgeState;
   onClose: () => void;
   onSaved?: (settings: SanitizedUserSettings) => void;
   onLogout: () => Promise<void> | void;
@@ -61,6 +63,7 @@ const TIMEZONE_OPTIONS = [
 export function SettingsDrawer({
   open,
   initialTab = "models",
+  bridge,
   onClose,
   onSaved,
   onLogout,
@@ -640,24 +643,73 @@ export function SettingsDrawer({
                     </div>
                   </div>
 
-                  {/* Phase 2 Placeholder Card */}
-                  <div className="rounded-2xl bg-white/70 border border-dashed border-[rgba(31,28,24,0.12)] p-4 flex items-center justify-between gap-3 opacity-75">
-                    <div>
-                      <div className="text-[13px] font-medium text-[#4E4A45]">
-                        桌面端本地技能桥接（Phase 2 即将开放）
+                  {/* Phase 2 Local Skill Bridge Status & Dev Token Card */}
+                  <div className="rounded-2xl bg-white border border-[rgba(31,28,24,0.08)] p-4 space-y-3 shadow-2xs">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <div className="text-[13px] font-medium text-[#1F1C18] flex items-center gap-2">
+                          <span>桌面端本地技能桥接</span>
+                          <span
+                            className={`text-[10.5px] px-2 py-0.5 rounded-full ${
+                              bridge?.connected && bridge?.authValid
+                                ? "bg-[#EEF3EF] text-[#3F5343]"
+                                : "bg-[#EFECE5] text-[#635B52]"
+                            }`}
+                          >
+                            {bridge?.connected && bridge?.authValid
+                              ? `在线 v${bridge.engineVersion || "0.2.0"}`
+                              : bridge?.connected
+                                ? "待验证令牌"
+                                : "未连接"}
+                          </span>
+                        </div>
+                        <p className="text-[11.5px] text-[#8A8075] mt-0.5">
+                          连接 Mac 本地 Python 高精度引擎（127.0.0.1:8765），所有密码与成绩单仅留本机。
+                        </p>
                       </div>
-                      <p className="text-[11.5px] text-[#9A9084] mt-0.5">
-                        连接 Mac / Windows 本地自动化引擎，支持高精表格与教务系统协同
-                      </p>
+                      {bridge && (
+                        <button
+                          type="button"
+                          disabled={bridge.checking}
+                          onClick={() => void bridge.refreshHealth(true)}
+                          className="h-[30px] px-3 rounded-full bg-[#FAF6F0] hover:bg-[#EFECE5] border border-[rgba(31,28,24,0.08)] text-[11.5px] text-[#4E4A45] shrink-0 cursor-pointer disabled:opacity-50"
+                        >
+                          {bridge.checking ? "检测中..." : "重新检测"}
+                        </button>
+                      )}
                     </div>
-                    <button
-                      type="button"
-                      disabled
-                      aria-label="桌面端本地技能桥接暂未开放"
-                      className="w-10 h-6 rounded-full bg-[#E5E0D8] relative shrink-0 cursor-not-allowed"
-                    >
-                      <span className="block w-4 h-4 rounded-full bg-white shadow-xs translate-x-1" />
-                    </button>
+
+                    {bridge?.isDevHost && !bridge.isNativeInjected && (
+                      <div className="pt-2 border-t border-[rgba(31,28,24,0.06)] space-y-1.5">
+                        <label className="block text-[11px] font-medium text-[#635B52]">
+                          开发调试令牌（仅 localhost 浏览器联调时使用）
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="password"
+                            value={bridge.devToken}
+                            onChange={(e) => bridge.setDevToken(e.target.value)}
+                            placeholder="粘贴本地引擎打印的 DAWN_BRIDGE_TOKEN"
+                            className="flex-1 h-[34px] px-3 rounded-xl bg-[#FAF6F0] border border-[rgba(31,28,24,0.08)] text-[12px] text-[#1F1C18] placeholder:text-[#9A9084] focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void bridge.refreshHealth(true).then((ok) => {
+                                onNotify(
+                                  ok
+                                    ? "本地技能引擎握手成功"
+                                    : "未能连接本地引擎或令牌不匹配"
+                                );
+                              });
+                            }}
+                            className="h-[34px] px-3 rounded-xl bg-[#1F1C18] text-[#FAF6F0] text-[11.5px] font-medium shrink-0 cursor-pointer"
+                          >
+                            验证连接
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Logout */}

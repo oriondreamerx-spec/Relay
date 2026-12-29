@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   Bell,
   BellOff,
+  BookOpen,
   History,
   Keyboard,
   LogOut,
@@ -42,6 +43,9 @@ import { EventHistoryDrawer } from "@/components/modals/EventHistoryDrawer";
 import { ShortcutSettingsModal } from "@/components/modals/ShortcutSettingsModal";
 import { ReminderSettingsModal } from "@/components/modals/ReminderSettingsModal";
 import { SettingsDrawer } from "@/components/settings/SettingsDrawer";
+import { SkillDrawer } from "@/components/skills/SkillDrawer";
+import { useLocalBridge } from "@/hooks/useLocalBridge";
+import type { AuthorizedSkill } from "@/types/skills";
 import {
   DEFAULT_SHORTCUT_SETTINGS,
   loadShortcutSettings,
@@ -114,8 +118,15 @@ export function RelayWorkbench() {
   const [remindersOpen, setRemindersOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<"models" | "account">("models");
+  const [skillDrawerOpen, setSkillDrawerOpen] = useState(false);
+  const [authorizedSkills, setAuthorizedSkills] = useState<AuthorizedSkill[]>([]);
   const [shortcutSettings, setShortcutSettings] = useState<ShortcutSettings>(
     DEFAULT_SHORTCUT_SETTINGS
+  );
+
+  const localBridge = useLocalBridge(authorizedSkills.length > 0);
+  const hasGradesSkill = authorizedSkills.some(
+    (s) => s.skill_id === "batch_download_grades"
   );
   const [reminderSettings, setReminderSettings] = useState<ReminderSettings>(
     DEFAULT_REMINDER_SETTINGS
@@ -272,6 +283,16 @@ export function RelayWorkbench() {
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
     void fetchWorkspace();
+
+    // Load account-authorized skills (RLS-enforced, silent on failure)
+    void fetch("/api/skills/authorized", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: { skills?: AuthorizedSkill[] } | null) => {
+        if (json && Array.isArray(json.skills)) {
+          setAuthorizedSkills(json.skills);
+        }
+      })
+      .catch(() => {});
 
     return () => {
       clearInterval(moodTimer);
@@ -1007,6 +1028,30 @@ export function RelayWorkbench() {
                 <span>周报沉淀</span>
               </button>
 
+              {/* 技能手札（仅对 user_skills 授权账户可见） */}
+              {authorizedSkills.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSkillDrawerOpen(true)}
+                  title={
+                    localBridge.connected && localBridge.authValid
+                      ? "技能手札（本机引擎在线）"
+                      : "技能手札（需 Mac 桌面端本地引擎）"
+                  }
+                  className="h-[34px] px-3 rounded-full bg-white/85 hover:bg-white border border-[rgba(31,28,24,0.07)] text-[12px] font-medium text-[#4E4A45] hover:text-[#1F1C18] flex items-center gap-1.5 transition-all cursor-pointer"
+                >
+                  <BookOpen size={13} strokeWidth={1.6} />
+                  <span>技能手札</span>
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      localBridge.connected && localBridge.authValid
+                        ? "bg-[#6B7C6E]"
+                        : "bg-[#7D746B]/55"
+                    }`}
+                  />
+                </button>
+              )}
+
               {/* 日程消息提醒、快捷设置、操作日志、账户与模型设置 & 锁定退出 */}
               <button
                 type="button"
@@ -1163,7 +1208,9 @@ export function RelayWorkbench() {
           isOffline={isOffline}
           hasAsrModel={data.hasAsrModel}
           shortcutSettings={shortcutSettings}
-          suspendVoiceShortcut={shortcutsOpen || settingsOpen}
+          suspendVoiceShortcut={
+            shortcutsOpen || settingsOpen || remindersOpen || skillDrawerOpen
+          }
           pingRequest={pingRequest}
           externalResult={externalResult}
           onStreamSuccess={handleStreamSuccess}
@@ -1173,6 +1220,9 @@ export function RelayWorkbench() {
             setSettingsTab(tab ?? "models");
             setSettingsOpen(true);
           }}
+          hasAuthorizedGradesSkill={hasGradesSkill}
+          localBridgeReady={localBridge.connected && localBridge.authValid}
+          onOpenSkillDrawer={() => setSkillDrawerOpen(true)}
           onNotify={notify}
         />
 
@@ -1241,11 +1291,28 @@ export function RelayWorkbench() {
         <SettingsDrawer
           open={settingsOpen}
           initialTab={settingsTab}
+          bridge={authorizedSkills.length > 0 ? localBridge : undefined}
           onClose={() => setSettingsOpen(false)}
           onSaved={() => void fetchWorkspace()}
           onLogout={handleLogout}
           onNotify={notify}
         />
+
+        {/* Local High-Precision Skill Execution & Verification Drawer */}
+        {authorizedSkills.length > 0 && (
+          <SkillDrawer
+            open={skillDrawerOpen}
+            authorizedSkills={authorizedSkills}
+            bridge={localBridge}
+            onClose={() => setSkillDrawerOpen(false)}
+            onOpenSettings={(tab) => {
+              setSettingsTab(tab ?? "account");
+              setSettingsOpen(true);
+            }}
+            onLoggedCompletion={fetchWorkspace}
+            onNotify={notify}
+          />
+        )}
       </div>
 
       {/* Floating Mini Pill Toast */}

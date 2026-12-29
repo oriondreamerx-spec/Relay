@@ -1,0 +1,59 @@
+# ==============================================================================
+# 高校教务系统 DOM 选择器适配配置（复制到 ~/.dawn/skills/batch_download_grades/site_profile.yaml 使用）
+# 提示：可通过 `python local-engine/scripts/calibrate_jwxt.py --url <登录地址>` 辅助获取真实选择器
+# ==============================================================================
+
+profile_name: "custom"
+description: "通用账号密码 + 图形验证码教务系统模板（支持按学校实际情况微调）"
+
+# 1. 登录与会话保持检测
+login:
+  url_override: ""                        # 留空则使用用户在抽屉填写的 jwxt_login_url
+  # 若打开该地址后页面上已存在 logged_in_indicator，说明本地持久化 Cookie 仍有效，直接跳过登录！
+  logged_in_indicator: ".user-nav, #logoutBtn, a:has-text('退出'), a:has-text('注销')"
+  username_selector: "input[name='username'], input#yhm, input#username, input[type='text']"
+  password_selector: "input[name='password'], input#mm, input#password, input[type='password']"
+  captcha:
+    enabled: true
+    # 若页面未出现该图片选择器，自动跳过验证码直接提交
+    image_selector: "img#captchaImg, img.captcha-img, img[src*='captcha'], img[src*='kaptcha'], img[src*='yzm']"
+    input_selector: "input[name='captcha'], input#yzm, input#captcha"
+    refresh_selector: "img#captchaImg, a:has-text('换一张')"
+  submit_selector: "button[type='submit'], input[type='submit'], button#dl, button:has-text('登录')"
+  error_banner_selector: ".login-error, .alert-danger, #tips, .error-msg"
+  post_login_timeout_ms: 15000
+
+# 2. 进入成绩单查询与列表页
+grades_page:
+  # 可选：登录成功后直接跳转的成绩查询/打印 URL（支持与登录同域名相对路径）
+  direct_url: "/grades"
+  # 可选：若系统强依赖点击左侧菜单或 iframe（如部分老版正方/青果），填写菜单顺序
+  menu_click_sequence: []                 # 例如：["text=成绩管理", "text=班级成绩单打印"]
+  iframe_selector: ""                     # 若列表在 iframe 内，填如 "iframe#zhuti"；无 iframe 留空
+
+  # 学期下拉框或输入框（可留空跳过）
+  semester_select_selector: "select#semester, select[name='xnm']"
+  keyword_input_selector: "input#keyword, input[name='kcmc']"
+  search_button_selector: "button#searchBtn, button:has-text('查询')"
+  wait_table_selector: "table#gradesTable tbody tr, table.grade-list tbody tr"
+
+# 3. 逐行解析与下载动作
+batch_list:
+  row_selector: "table#gradesTable tbody tr"
+  # 用于拼装清晰规范的本地文件名
+  fields:
+    course_name: "td[data-col='course'], td:nth-child(2)"
+    class_name:  "td[data-col='class'], td:nth-child(3)"
+    teacher_name: "td[data-col='teacher'], td:nth-child(4)"
+  download_button_selector: "a.btn-download, button.btn-download, a:has-text('下载'), button:has-text('导出')"
+  # 防风控：每次下载之间的随机温和间隔（毫秒），避免把学校老旧教务服务器刷挂
+  delay_between_items_ms: [600, 1400]
+  download_timeout_ms: 30000
+
+  # 可选翻页按钮（若存在下一页且未禁用则自动翻页继续）
+  next_page_selector: ""                  # 例如："a.next-page:not(.disabled)"
+
+# 4. 下载文件规范命名模板（支持变量：{semester}, {course_name}, {class_name}, {teacher_name}, {index}）
+output:
+  subfolder_template: "{semester}"
+  filename_template: "{semester}_{class_name}_{course_name}"

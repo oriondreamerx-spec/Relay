@@ -1,0 +1,44 @@
+# ==============================================================================
+# 内置模拟教务系统靶场（mock_jwxt_server.py · http://127.0.0.1:18999）即跑配置
+# ==============================================================================
+
+profile_name: "mock_demo"
+description: "内置模拟高校教务系统靶场（支持账密 + 动态图形验证码 + 5 份多行成绩单 + TEST-CORRUPT 异常用例）"
+
+login:
+  url_override: "http://127.0.0.1:18999/login"
+  logged_in_indicator: ".user-nav, #logoutBtn"
+  username_selector: "input#username"
+  password_selector: "input#password"
+  captcha:
+    enabled: true
+    image_selector: "img#captchaImg"
+    input_selector: "input#captcha"
+    refresh_selector: "a#refreshCaptcha"
+  submit_selector: "button#loginSubmit"
+  error_banner_selector: ".login-error"
+  post_login_timeout_ms: 15000
+
+grades_page:
+  direct_url: "/grades"
+  menu_click_sequence: []
+  iframe_selector: ""
+  semester_select_selector: "input#semester"
+  keyword_input_selector: "input#keyword"
+  search_button_selector: "button#searchBtn"
+  wait_table_selector: "table#gradesTable tbody tr"
+
+batch_list:
+  row_selector: "table#gradesTable tbody tr"
+  fields:
+    course_name: "td[data-col='course']"
+    class_name: "td[data-col='class']"
+    teacher_name: "td[data-col='teacher']"
+  download_button_selector: "a.btn-download"
+  delay_between_items_ms: [400, 800]
+  download_timeout_ms: 25000
+  next_page_selector: ""
+
+output:
+  subfolder_template: "{semester}"
+  filename_template: "{semester}_{class_name}_{course_name}"
