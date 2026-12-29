@@ -1,7 +1,7 @@
-import { NextResponse } from "next/server";
 import { Type, type Schema } from "@google/genai";
-import { getSupabaseAdmin } from "@/lib/supabase/admin";
-import { generateStructuredJson, getNeonModel } from "@/lib/gemini";
+import { NextResponse } from "next/server";
+import { generateStructuredForUser } from "@/lib/llm/router";
+import { PET_DIARY_JSON_HINT, PetDiaryResultSchema } from "@/lib/llm/schemas";
 import {
   DEFAULT_PET_NAMES,
   PET_PERSONALITY_PROMPTS,
@@ -9,11 +9,14 @@ import {
   isValidPetId,
   type PetId,
 } from "@/lib/pet-config";
+import { handleRouteError, requireUser } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 export interface PetMemoryRow {
   id: string;
+  user_id?: string;
   period_key: string;
   period_label: string;
   pet_id: string;
@@ -45,12 +48,13 @@ const DIARY_RESPONSE_SCHEMA: Schema = {
 
 export async function GET() {
   try {
-    const supabase = getSupabaseAdmin();
+    const { user, supabase } = await requireUser();
     const week = getBeijingIsoWeekInfo();
 
     const { data, error } = await supabase
       .from("pet_memories")
       .select("*")
+      .eq("user_id", user.id)
       .order("created_at", { ascending: false });
 
     if (error) {
@@ -70,20 +74,20 @@ export async function GET() {
       has_current_week_diary: hasCurrentWeek,
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "加载秘密日记失败";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return handleRouteError(err, "加载秘密日记失败");
   }
 }
 
 export async function POST() {
   try {
-    const supabase = getSupabaseAdmin();
+    const { user, supabase } = await requireUser();
     const week = getBeijingIsoWeekInfo();
 
-    // 1. Strict deduplication: 1 diary per ISO week
+    // 1. Strict deduplication per user: 1 diary per (user_id, period_key)
     const { data: existing, error: existErr } = await supabase
       .from("pet_memories")
       .select("*")
+      .eq("user_id", user.id)
       .eq("period_key", week.periodKey)
       .maybeSingle();
 
@@ -98,16 +102,18 @@ export async function POST() {
       });
     }
 
-    // 2. Fetch active pet persona & weekly done tasks + context logs (strictly excluding archived!)
+    // 2. Fetch active pet persona & weekly done tasks + context logs for current user
     const [petRes, doneRes, mattersRes, logsRes] = await Promise.all([
       supabase
         .from("pet_state")
         .select("active_pet_id, pet_names, companion_days, snacks_balance")
+        .eq("user_id", user.id)
         .eq("singleton_key", "default")
         .maybeSingle(),
       supabase
         .from("tasks")
         .select("id, title, matter_id, completed_at")
+        .eq("user_id", user.id)
         .eq("status", "done")
         .gte("completed_at", week.startIso)
         .lte("completed_at", week.endIso)
@@ -115,11 +121,13 @@ export async function POST() {
       supabase
         .from("matters")
         .select("id, title")
+        .eq("user_id", user.id)
         .eq("is_template", false)
         .neq("status", "archived"),
       supabase
         .from("context_logs")
         .select("content, matter_id, created_at")
+        .eq("user_id", user.id)
         .gte("created_at", week.startIso)
         .lte("created_at", week.endIso)
         .order("created_at", { ascending: true })
@@ -172,16 +180,14 @@ export async function POST() {
       logLines.length > 0 ? logLines.join("\n") : "（本周暂无脉络记录）",
     ].join("\n");
 
-    const model = getNeonModel();
-    const generated = await generateStructuredJson<{
-      title: string;
-      mood_tag: string;
-      content: string;
-    }>({
-      model,
+    const { data: generated, modelUsed } = await generateStructuredForUser({
+      user,
+      tier: "smart",
       systemInstruction,
       prompt,
-      responseSchema: DIARY_RESPONSE_SCHEMA,
+      schema: PetDiaryResultSchema,
+      schemaHint: PET_DIARY_JSON_HINT,
+      geminiResponseSchema: DIARY_RESPONSE_SCHEMA,
       temperature: 0.55,
       timeoutMs: 45000,
     });
@@ -189,6 +195,7 @@ export async function POST() {
     const { data: saved, error: saveErr } = await supabase
       .from("pet_memories")
       .insert({
+        user_id: user.id,
         period_key: week.periodKey,
         period_label: week.periodLabel,
         pet_id: activePetId,
@@ -201,11 +208,11 @@ export async function POST() {
       .single();
 
     if (saveErr || !saved) {
-      // Handle race condition on unique period_key
       if (saveErr?.code === "23505") {
         const { data: raceRow } = await supabase
           .from("pet_memories")
           .select("*")
+          .eq("user_id", user.id)
           .eq("period_key", week.periodKey)
           .maybeSingle();
         if (raceRow) {
@@ -224,10 +231,9 @@ export async function POST() {
     return NextResponse.json({
       diary: saved as PetMemoryRow,
       already_existed: false,
-      model_used: model,
+      model_used: modelUsed,
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "撰写秘密日记失败";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return handleRouteError(err, "撰写秘密日记失败");
   }
 }

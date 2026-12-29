@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import { handleRouteError, requireUser } from "@/lib/supabase/server";
 import type { TaskStatus, WaitingType } from "@/types/relay";
 
 interface TaskPatchBody {
@@ -23,15 +23,16 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
+    const { user, supabase } = await requireUser();
     const { id } = await context.params;
     const body = (await request.json()) as TaskPatchBody;
-    const supabase = getSupabaseAdmin();
 
     const { data: existing, error: fetchErr } = await supabase
       .from("tasks")
       .select("*")
       .eq("id", id)
-      .single();
+      .eq("user_id", user.id)
+      .maybeSingle();
 
     if (fetchErr || !existing) {
       return NextResponse.json({ error: "未找到该任务" }, { status: 404 });
@@ -39,7 +40,6 @@ export async function PATCH(
 
     const nowIso = new Date().toISOString();
 
-    // Special flow: "收到推进" (waiting -> todo + pin today + append context log)
     if (body.action === "receive_progress") {
       const { data: updated, error: updErr } = await supabase
         .from("tasks")
@@ -51,6 +51,7 @@ export async function PATCH(
           completed_at: null,
         })
         .eq("id", id)
+        .eq("user_id", user.id)
         .select("*")
         .single();
 
@@ -64,6 +65,7 @@ export async function PATCH(
         : `已收到对方推进（「${existing.title}」），转入我方待办`;
 
       await supabase.from("context_logs").insert({
+        user_id: user.id,
         matter_id: existing.matter_id,
         person_id: existing.person_id,
         content: logContent,
@@ -127,6 +129,7 @@ export async function PATCH(
       .from("tasks")
       .update(patch)
       .eq("id", id)
+      .eq("user_id", user.id)
       .select("*")
       .single();
 
@@ -136,8 +139,7 @@ export async function PATCH(
 
     return NextResponse.json({ task: updated });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "更新任务失败";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return handleRouteError(err, "更新任务失败");
   }
 }
 
@@ -146,15 +148,24 @@ export async function DELETE(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
+    const { user, supabase } = await requireUser();
     const { id } = await context.params;
-    const supabase = getSupabaseAdmin();
-    const { error } = await supabase.from("tasks").delete().eq("id", id);
+    const { data, error } = await supabase
+      .from("tasks")
+      .delete()
+      .eq("id", id)
+      .eq("user_id", user.id)
+      .select("id")
+      .maybeSingle();
+
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
+    if (!data) {
+      return NextResponse.json({ error: "未找到该任务" }, { status: 404 });
+    }
     return NextResponse.json({ ok: true });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "删除任务失败";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return handleRouteError(err, "删除任务失败");
   }
 }

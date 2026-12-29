@@ -86,6 +86,7 @@ interface PetContextValue {
 const PetContext = createContext<PetContextValue | null>(null);
 
 interface PetProviderProps {
+  userId?: string;
   lightMood: LightMood;
   serverDate: string;
   todayDone: number;
@@ -153,6 +154,7 @@ function sanitizeRemoteState(raw: Record<string, unknown>): PetStateRecord {
 }
 
 export function PetProvider({
+  userId,
   lightMood,
   serverDate,
   todayDone,
@@ -230,16 +232,22 @@ export function PetProvider({
     void refreshPetState();
   }, [refreshPetState]);
 
-  // Supabase Realtime subscription on pet_state (cross-tab & cross-device sync)
+  // Supabase Realtime subscription on pet_state (strictly tenant-filtered by user_id)
   useEffect(() => {
+    if (!userId) return;
     const sb = getSupabaseBrowser();
     if (!sb) return;
 
     const channel = sb
-      .channel("dawn-pet-state-sync")
+      .channel(`dawn-pet-state-sync-${userId}`)
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "pet_state" },
+        {
+          event: "*",
+          schema: "public",
+          table: "pet_state",
+          filter: `user_id=eq.${userId}`,
+        },
         (payload) => {
           const nextRow = payload.new as Record<string, unknown> | undefined;
           if (nextRow && nextRow.singleton_key === "default") {
@@ -254,7 +262,7 @@ export function PetProvider({
     return () => {
       sb.removeChannel(channel);
     };
-  }, [refreshPetState]);
+  }, [userId, refreshPetState]);
 
   const sendPatch = useCallback(
     async (

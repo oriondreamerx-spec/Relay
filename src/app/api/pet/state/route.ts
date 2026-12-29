@@ -1,5 +1,5 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
-import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { getBeijingDateStr } from "@/lib/date";
 import {
   ACCESSORY_PRICES,
@@ -11,11 +11,13 @@ import {
   type PetAccessoryId,
   type PetId,
 } from "@/lib/pet-config";
+import { handleRouteError, requireUser } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
 export interface PetStateRow {
   id: string;
+  user_id?: string;
   singleton_key: string;
   active_pet_id: PetId;
   pet_names: Record<string, string>;
@@ -44,11 +46,13 @@ function normalizeStateRow(row: PetStateRow): PetStateRow {
       ? row.active_pet_id
       : "shiba_mochi",
     pet_names: { ...DEFAULT_PET_NAMES, ...(row.pet_names ?? {}) },
-    unlocked_pets: Array.isArray(row.unlocked_pets) && row.unlocked_pets.length > 0
-      ? row.unlocked_pets
-      : ["shiba_mochi"],
+    unlocked_pets:
+      Array.isArray(row.unlocked_pets) && row.unlocked_pets.length > 0
+        ? row.unlocked_pets
+        : ["shiba_mochi"],
     unlocked_accessories:
-      Array.isArray(row.unlocked_accessories) && row.unlocked_accessories.length > 0
+      Array.isArray(row.unlocked_accessories) &&
+      row.unlocked_accessories.length > 0
         ? row.unlocked_accessories
         : ["none", "sprout", "sunglasses", "scarf"],
     equipped_accessories: {
@@ -62,13 +66,16 @@ function normalizeStateRow(row: PetStateRow): PetStateRow {
   };
 }
 
-async function ensurePetStateRow(): Promise<PetStateRow> {
-  const supabase = getSupabaseAdmin();
+async function ensurePetStateRow(
+  supabase: SupabaseClient,
+  userId: string
+): Promise<PetStateRow> {
   const today = getBeijingDateStr();
 
   const { data: existing, error: fetchErr } = await supabase
     .from("pet_state")
     .select("*")
+    .eq("user_id", userId)
     .eq("singleton_key", "default")
     .maybeSingle();
 
@@ -83,6 +90,7 @@ async function ensurePetStateRow(): Promise<PetStateRow> {
   const { data: inserted, error: insertErr } = await supabase
     .from("pet_state")
     .insert({
+      user_id: userId,
       singleton_key: "default",
       last_active_date: today,
     })
@@ -90,6 +98,15 @@ async function ensurePetStateRow(): Promise<PetStateRow> {
     .single();
 
   if (insertErr || !inserted) {
+    if (insertErr?.code === "23505") {
+      const { data: raceRow } = await supabase
+        .from("pet_state")
+        .select("*")
+        .eq("user_id", userId)
+        .eq("singleton_key", "default")
+        .maybeSingle();
+      if (raceRow) return normalizeStateRow(raceRow as PetStateRow);
+    }
     throw new Error(insertErr?.message || "初始化宠物状态失败");
   }
 
@@ -98,11 +115,10 @@ async function ensurePetStateRow(): Promise<PetStateRow> {
 
 export async function GET() {
   try {
-    const supabase = getSupabaseAdmin();
+    const { user, supabase } = await requireUser();
     const today = getBeijingDateStr();
-    let state = await ensurePetStateRow();
+    let state = await ensurePetStateRow(supabase, user.id);
 
-    // Cross-day companion days increment (never reset on missed days)
     if (!state.last_active_date || state.last_active_date < today) {
       const { data: updated, error: updErr } = await supabase
         .from("pet_state")
@@ -110,6 +126,7 @@ export async function GET() {
           companion_days: state.companion_days + 1,
           last_active_date: today,
         })
+        .eq("user_id", user.id)
         .eq("singleton_key", "default")
         .lt("last_active_date", today)
         .select("*")
@@ -122,8 +139,7 @@ export async function GET() {
 
     return NextResponse.json({ state, serverDate: today });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "加载宠物状态失败";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return handleRouteError(err, "加载宠物状态失败");
   }
 }
 
@@ -141,6 +157,7 @@ interface PatchBody {
 
 export async function PATCH(request: Request) {
   try {
+    const { user, supabase } = await requireUser();
     const body = (await request.json()) as PatchBody;
     const action = body.action;
     const payload = body.payload ?? {};
@@ -149,8 +166,7 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: "缺少 action 参数" }, { status: 400 });
     }
 
-    const supabase = getSupabaseAdmin();
-    const current = await ensurePetStateRow();
+    const current = await ensurePetStateRow(supabase, user.id);
 
     let patch: Record<string, unknown> = {};
 
@@ -217,7 +233,8 @@ export async function PATCH(request: Request) {
 
       case "rename_pet": {
         const petId = payload.pet_id;
-        const rawName = typeof payload.name === "string" ? payload.name.trim() : "";
+        const rawName =
+          typeof payload.name === "string" ? payload.name.trim() : "";
         if (!isValidPetId(petId)) {
           return NextResponse.json({ error: "无效的伙伴 ID" }, { status: 400 });
         }
@@ -299,7 +316,7 @@ export async function PATCH(request: Request) {
 
       default:
         return NextResponse.json(
-          { error: `未知操作：${String(action)}` },
+          { error: `不支持的操作：${String(action)}` },
           { status: 400 }
         );
     }
@@ -307,6 +324,7 @@ export async function PATCH(request: Request) {
     const { data: updated, error: updErr } = await supabase
       .from("pet_state")
       .update(patch)
+      .eq("user_id", user.id)
       .eq("singleton_key", "default")
       .select("*")
       .single();
@@ -322,7 +340,6 @@ export async function PATCH(request: Request) {
       state: normalizeStateRow(updated as PetStateRow),
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "更新宠物状态失败";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return handleRouteError(err, "更新宠物状态失败");
   }
 }

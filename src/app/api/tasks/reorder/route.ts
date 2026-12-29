@@ -1,14 +1,17 @@
 import { NextResponse } from "next/server";
-import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import { handleRouteError, requireUser } from "@/lib/supabase/server";
 
 export async function POST(request: Request) {
   try {
+    const { user, supabase } = await requireUser();
     const body = (await request.json()) as {
       orderedIds?: string[];
     };
 
     const orderedIds = Array.isArray(body.orderedIds)
-      ? body.orderedIds.filter((id): id is string => typeof id === "string" && id.trim().length > 0)
+      ? body.orderedIds.filter(
+          (id): id is string => typeof id === "string" && id.trim().length > 0
+        )
       : [];
 
     if (orderedIds.length === 0) {
@@ -18,13 +21,13 @@ export async function POST(request: Request) {
       );
     }
 
-    const supabase = getSupabaseAdmin();
     const results = await Promise.all(
       orderedIds.map((id, idx) =>
         supabase
           .from("tasks")
           .update({ sort_order: idx })
           .eq("id", id)
+          .eq("user_id", user.id)
       )
     );
 
@@ -38,7 +41,6 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ ok: true, count: orderedIds.length });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "保存排序失败";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return handleRouteError(err, "保存排序失败");
   }
 }

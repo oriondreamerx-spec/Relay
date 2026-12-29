@@ -50,6 +50,7 @@ export interface StreamQueueItem {
     options: ClarificationOption[];
   };
   errorMessage?: string;
+  errorCode?: string;
   selectedTaskId?: string;
   reverted?: boolean;
 }
@@ -80,6 +81,7 @@ interface DynamicIslandProps {
   waitingCount: number;
   nextScheduledLabel: string | null;
   isOffline: boolean;
+  hasAsrModel?: boolean;
   shortcutSettings: ShortcutSettings;
   suspendVoiceShortcut?: boolean;
   pingRequest: PingIslandRequest | null;
@@ -87,6 +89,7 @@ interface DynamicIslandProps {
   onStreamSuccess: (res: StreamApiResponse) => Promise<void>;
   onFocusSuggested: (count: number) => Promise<void>;
   onUndoEvent: (eventId: string) => Promise<void>;
+  onOpenSettings?: (tab?: "models" | "account") => void;
   onNotify: (msg: string) => void;
 }
 
@@ -217,6 +220,7 @@ export function DynamicIsland({
   waitingCount,
   nextScheduledLabel,
   isOffline,
+  hasAsrModel = false,
   shortcutSettings,
   suspendVoiceShortcut = false,
   pingRequest,
@@ -224,6 +228,7 @@ export function DynamicIsland({
   onStreamSuccess,
   onFocusSuggested,
   onUndoEvent,
+  onOpenSettings,
   onNotify,
 }: DynamicIslandProps) {
   // Dimension 1: Island visual form
@@ -585,7 +590,8 @@ export function DynamicIsland({
                 ? {
                     ...q,
                     status: "error",
-                    errorMessage: data.error || "Helium 调度解析失败",
+                    errorMessage: data.error || "调度解析失败",
+                    errorCode: data.code,
                   }
                 : q
             )
@@ -1069,7 +1075,11 @@ export function DynamicIsland({
         setIsPushToTalk(false);
         pttStateRef.current = "idle";
         setMode("expanded");
-        showInlineHint("当前浏览器暂不支持语音识别，请直接输入或使用系统听写");
+        showInlineHint(
+          hasAsrModel
+            ? "当前浏览器不支持实时语音，请直接打字或使用系统听写"
+            : "当前网络暂不支持浏览器实时语音，可直接打字或使用系统输入法听写"
+        );
         return;
       }
 
@@ -1108,7 +1118,9 @@ export function DynamicIsland({
             }
           } else if (code === "network") {
             setMode("expanded");
-            showInlineHint("语音识别服务网络异常，请改用文字输入");
+            showInlineHint(
+              "当前网络暂不支持浏览器实时语音，可直接打字或使用系统输入法听写"
+            );
           } else if (code !== "aborted") {
             setMode("expanded");
             showInlineHint("当前环境暂不支持网页语音，请使用文字或系统听写");
@@ -1626,6 +1638,16 @@ export function DynamicIsland({
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
+                  {errorItems[0].errorCode === "LLM_KEY_MISSING" &&
+                    onOpenSettings && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenSettings("models")}
+                        className="px-2.5 py-0.5 rounded-full bg-[#E5A24B] hover:bg-[#d8933b] text-[11px] font-medium text-[#1F1C18] cursor-pointer"
+                      >
+                        去设置
+                      </button>
+                    )}
                   <button
                     type="button"
                     onClick={() => handleRetryErrorItem(errorItems[0].localId)}
@@ -1884,6 +1906,16 @@ export function DynamicIsland({
                       </span>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
+                      {errorItems[0].errorCode === "LLM_KEY_MISSING" &&
+                        onOpenSettings && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenSettings("models")}
+                            className="px-2.5 py-0.5 rounded-full bg-[#E5A24B] hover:bg-[#d8933b] text-[11px] font-medium text-[#1F1C18] cursor-pointer"
+                          >
+                            去设置
+                          </button>
+                        )}
                       <button
                         type="button"
                         onClick={() =>

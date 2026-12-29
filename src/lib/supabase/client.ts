@@ -1,6 +1,7 @@
 "use client";
 
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createBrowserClient } from "@supabase/ssr";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 let browserClient: SupabaseClient | null = null;
 
@@ -15,7 +16,7 @@ export function getSupabaseBrowser(): SupabaseClient | null {
     return null;
   }
 
-  browserClient = createClient(url, anonKey, {
+  browserClient = createBrowserClient(url, anonKey, {
     realtime: {
       params: {
         eventsPerSecond: 5,

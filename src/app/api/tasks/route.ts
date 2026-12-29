@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
-import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import { handleRouteError, requireUser } from "@/lib/supabase/server";
 
 export async function POST(request: Request) {
   try {
+    const { user, supabase } = await requireUser();
     const body = (await request.json()) as {
       title?: string;
       matter_id?: string | null;
@@ -16,16 +17,19 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "任务标题不能为空" }, { status: 400 });
     }
 
-    const supabase = getSupabaseAdmin();
     const { data: task, error } = await supabase
       .from("tasks")
       .insert({
+        user_id: user.id,
         title,
         matter_id: body.matter_id || null,
         person_id: body.person_id || null,
         status: "todo",
         is_today_focus: Boolean(body.is_today_focus),
-        note: typeof body.note === "string" && body.note.trim() ? body.note.trim() : null,
+        note:
+          typeof body.note === "string" && body.note.trim()
+            ? body.note.trim()
+            : null,
       })
       .select("*")
       .single();
@@ -39,6 +43,7 @@ export async function POST(request: Request) {
 
     if (task.matter_id) {
       await supabase.from("context_logs").insert({
+        user_id: user.id,
         matter_id: task.matter_id,
         person_id: task.person_id,
         content: `新增子任务：${title}`,
@@ -47,7 +52,6 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ task });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "创建任务失败";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return handleRouteError(err, "创建任务失败");
   }
 }

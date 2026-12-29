@@ -1,4 +1,4 @@
-import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import type {
   DispatcherOperation,
   DispatcherResult,
@@ -25,16 +25,30 @@ export interface ExecutionResult {
   };
 }
 
+export class PatchNotFoundError extends Error {
+  readonly status = 404;
+  readonly code = "NOT_FOUND";
+  constructor(message = "未找到对应的操作事件") {
+    super(message);
+    this.name = "PatchNotFoundError";
+  }
+}
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isUuid(val?: string | null): val is string {
+  return typeof val === "string" && UUID_REGEX.test(val.trim());
+}
+
 function normalizeDueTime(raw?: string | null): string | null {
   if (!raw) return null;
   const trimmed = raw.trim();
   if (!trimmed) return null;
-  // Already has timezone offset or Z
   if (/(Z|[+-]\d{2}:?\d{2})$/i.test(trimmed)) {
     const d = new Date(trimmed);
     return Number.isNaN(d.getTime()) ? null : d.toISOString();
   }
-  // Format "YYYY-MM-DD HH:mm(:ss)?" or "YYYY-MM-DDTHH:mm(:ss)?" -> assume Asia/Shanghai (+08:00)
   const isoLocal = trimmed.replace(" ", "T");
   const m = isoLocal.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(:\d{2})?$/);
   if (m) {
@@ -47,11 +61,13 @@ function normalizeDueTime(raw?: string | null): string | null {
 }
 
 export async function executePatchWithSnapshot(params: {
+  supabase: SupabaseClient;
+  userId: string;
   rawInput: string;
   modelUsed: string;
   result: DispatcherResult;
 }): Promise<ExecutionResult> {
-  const supabase = getSupabaseAdmin();
+  const { supabase, userId } = params;
   const operations = params.result.operations ?? [];
 
   const snapshot: RollbackSnapshot = {
@@ -63,13 +79,17 @@ export async function executePatchWithSnapshot(params: {
     created_person_ids: [],
   };
 
-  // Load current matters (active + archived) and people for deduplication & alias matching
+  // Load current user's matters (active + archived) and people for deduplication & alias matching
   const [mattersRes, peopleRes] = await Promise.all([
     supabase
       .from("matters")
       .select("id, title, status")
+      .eq("user_id", userId)
       .eq("is_template", false),
-    supabase.from("people").select("id, name, aliases"),
+    supabase
+      .from("people")
+      .select("id, name, aliases")
+      .eq("user_id", userId),
   ]);
 
   const allMattersList: Array<{ id: string; title: string; status: MatterStatus }> =
@@ -81,8 +101,14 @@ export async function executePatchWithSnapshot(params: {
   const peopleList = peopleRes.data ?? [];
 
   const resolveOrCreateMatter = async (
-    matterName?: string | null
+    matterName?: string | null,
+    explicitMatterId?: string | null
   ): Promise<string | null> => {
+    if (isUuid(explicitMatterId)) {
+      const owned = allMattersList.find((m) => m.id === explicitMatterId);
+      if (owned) return owned.id;
+    }
+
     const clean = matterName?.trim();
     if (!clean) return null;
 
@@ -95,7 +121,12 @@ export async function executePatchWithSnapshot(params: {
 
     const { data, error } = await supabase
       .from("matters")
-      .insert({ title: clean, status: "active", is_template: false })
+      .insert({
+        user_id: userId,
+        title: clean,
+        status: "active",
+        is_template: false,
+      })
       .select("id, title, status")
       .single();
 
@@ -126,15 +157,15 @@ export async function executePatchWithSnapshot(params: {
 
     const { data, error } = await supabase
       .from("people")
-      .insert({ name: clean, aliases: [] })
+      .insert({ user_id: userId, name: clean, aliases: [] })
       .select("id, name, aliases")
       .single();
 
     if (error || !data) {
-      // Handle race condition if unique name already exists
       const retry = await supabase
         .from("people")
         .select("id, name, aliases")
+        .eq("user_id", userId)
         .eq("name", clean)
         .maybeSingle();
       if (retry.data) {
@@ -152,6 +183,7 @@ export async function executePatchWithSnapshot(params: {
   const { data: eventRow, error: eventErr } = await supabase
     .from("stream_events")
     .insert({
+      user_id: userId,
       raw_input: params.rawInput,
       ai_summary: params.result.summary,
       model_used: params.modelUsed,
@@ -168,12 +200,12 @@ export async function executePatchWithSnapshot(params: {
 
   const eventId = eventRow.id as string;
 
-  // Step 1: Read-before-write for all update_task targets
+  // Step 1: Read-before-write for all valid UUID update_task targets owned by userId
   const updateIds = Array.from(
     new Set(
       operations
-        .filter((op) => op.action === "update_task" && op.task_id)
-        .map((op) => op.task_id as string)
+        .filter((op) => op.action === "update_task" && isUuid(op.task_id))
+        .map((op) => op.task_id!.trim())
     )
   );
 
@@ -182,6 +214,7 @@ export async function executePatchWithSnapshot(params: {
     const { data: beforeRows, error: beforeErr } = await supabase
       .from("tasks")
       .select("*")
+      .eq("user_id", userId)
       .in("id", updateIds);
 
     if (beforeErr) {
@@ -199,6 +232,7 @@ export async function executePatchWithSnapshot(params: {
   const snapshottedTaskIds = new Set<string>(existingTaskMap.keys());
   const snapshottedMatterIds = new Set<string>();
   let executedCount = 0;
+  let skippedInvalidRefs = 0;
 
   // Step 2: Execute each operation deterministically
   for (const op of operations) {
@@ -217,12 +251,13 @@ export async function executePatchWithSnapshot(params: {
     const title = op.title?.trim();
     if (!title) return;
 
-    const matterId = await resolveOrCreateMatter(op.matter_name);
+    const matterId = await resolveOrCreateMatter(op.matter_name, op.matter_id);
     const personId = await resolveOrCreatePerson(op.person_name);
     const status = op.status ?? "todo";
     const nowIso = new Date().toISOString();
 
     const insertPayload: Record<string, unknown> = {
+      user_id: userId,
       title,
       matter_id: matterId,
       person_id: personId,
@@ -261,17 +296,29 @@ export async function executePatchWithSnapshot(params: {
   }
 
   async function handleUpdateTask(op: DispatcherOperation) {
-    if (!op.task_id) return;
-    const before = existingTaskMap.get(op.task_id);
-    if (!before) return;
+    if (!isUuid(op.task_id)) {
+      skippedInvalidRefs++;
+      return;
+    }
+    const before = existingTaskMap.get(op.task_id.trim());
+    if (!before) {
+      skippedInvalidRefs++;
+      return;
+    }
 
     const patch: Record<string, unknown> = {};
     const nowIso = new Date().toISOString();
 
     if (op.title?.trim()) patch.title = op.title.trim();
-    if (op.matter_name) {
-      patch.matter_id = await resolveOrCreateMatter(op.matter_name);
-      affectedViews.add("matters");
+    if (op.matter_name || op.matter_id) {
+      const resolvedMatter = await resolveOrCreateMatter(
+        op.matter_name,
+        op.matter_id
+      );
+      if (resolvedMatter) {
+        patch.matter_id = resolvedMatter;
+        affectedViews.add("matters");
+      }
     }
     if (op.person_name) {
       patch.person_id = await resolveOrCreatePerson(op.person_name);
@@ -330,7 +377,8 @@ export async function executePatchWithSnapshot(params: {
     const { error } = await supabase
       .from("tasks")
       .update(patch)
-      .eq("id", op.task_id);
+      .eq("id", before.id)
+      .eq("user_id", userId);
 
     if (error) {
       throw new Error(`更新任务失败：${error.message}`);
@@ -346,12 +394,13 @@ export async function executePatchWithSnapshot(params: {
     const content = op.log_content?.trim();
     if (!content) return;
 
-    const matterId = await resolveOrCreateMatter(op.matter_name);
+    const matterId = await resolveOrCreateMatter(op.matter_name, op.matter_id);
     const personId = await resolveOrCreatePerson(op.person_name);
 
     const { data, error } = await supabase
       .from("context_logs")
       .insert({
+        user_id: userId,
         matter_id: matterId,
         person_id: personId,
         stream_event_id: eventId,
@@ -373,8 +422,8 @@ export async function executePatchWithSnapshot(params: {
   async function handleUpdateMatter(op: DispatcherOperation) {
     const targetName = (op.matter_name || op.title || "").trim();
     const matched =
-      (op.matter_id
-        ? allMattersList.find((m) => m.id === op.matter_id)
+      (isUuid(op.matter_id)
+        ? allMattersList.find((m) => m.id === op.matter_id!.trim())
         : undefined) ||
       (targetName
         ? allMattersList.find(
@@ -382,7 +431,10 @@ export async function executePatchWithSnapshot(params: {
           )
         : undefined);
 
-    if (!matched) return;
+    if (!matched) {
+      skippedInvalidRefs++;
+      return;
+    }
 
     const nextStatus = op.matter_status ?? undefined;
     const nextTitle =
@@ -413,7 +465,8 @@ export async function executePatchWithSnapshot(params: {
     const { error } = await supabase
       .from("matters")
       .update({ ...patch, updated_at: new Date().toISOString() })
-      .eq("id", matched.id);
+      .eq("id", matched.id)
+      .eq("user_id", userId);
 
     if (error) {
       throw new Error(`更新事项「${matched.title}」失败：${error.message}`);
@@ -423,12 +476,12 @@ export async function executePatchWithSnapshot(params: {
     if (nextStatus) matched.status = nextStatus;
     if (nextTitle) matched.title = nextTitle;
 
-    // When archiving a matter, unpin any today-focus tasks under it (with rollback snapshot)
     if (nextStatus === "archived" && prevStatus !== "archived") {
       archivedMatterIds.push(matched.id);
       const { data: pinnedTasks } = await supabase
         .from("tasks")
         .select("*")
+        .eq("user_id", userId)
         .eq("matter_id", matched.id)
         .eq("is_today_focus", true)
         .in("status", ["todo", "waiting"]);
@@ -444,6 +497,7 @@ export async function executePatchWithSnapshot(params: {
         await supabase
           .from("tasks")
           .update({ is_today_focus: false })
+          .eq("user_id", userId)
           .in(
             "id",
             pinned.map((t) => t.id)
@@ -454,6 +508,7 @@ export async function executePatchWithSnapshot(params: {
       const { data: logRow } = await supabase
         .from("context_logs")
         .insert({
+          user_id: userId,
           matter_id: matched.id,
           stream_event_id: eventId,
           content: "已归档该事项",
@@ -467,6 +522,7 @@ export async function executePatchWithSnapshot(params: {
       const { data: logRow } = await supabase
         .from("context_logs")
         .insert({
+          user_id: userId,
           matter_id: matched.id,
           stream_event_id: eventId,
           content: "已从归档恢复至进行中",
@@ -483,10 +539,16 @@ export async function executePatchWithSnapshot(params: {
   }
 
   // Step 3: Persist final rollback snapshot into stream_events
+  const finalSummary =
+    skippedInvalidRefs > 0
+      ? `${params.result.summary || `已执行 ${executedCount} 项变更`}（已安全跳过 ${skippedInvalidRefs} 条无效引用）`
+      : params.result.summary || `已执行 ${executedCount} 项变更`;
+
   const { error: snapErr } = await supabase
     .from("stream_events")
-    .update({ rollback_snapshot: snapshot })
-    .eq("id", eventId);
+    .update({ rollback_snapshot: snapshot, ai_summary: finalSummary })
+    .eq("id", eventId)
+    .eq("user_id", userId);
 
   if (snapErr) {
     throw new Error(`保存回滚快照失败：${snapErr.message}`);
@@ -501,7 +563,7 @@ export async function executePatchWithSnapshot(params: {
 
   return {
     event_id: eventId,
-    summary: params.result.summary || `已执行 ${executedCount} 项变更`,
+    summary: finalSummary,
     operations_count: executedCount,
     affected_views: Array.from(affectedViews),
     affected_task_ids: affectedTaskIds,
@@ -517,20 +579,23 @@ export async function executePatchWithSnapshot(params: {
   };
 }
 
-export async function undoStreamEvent(eventId: string): Promise<{
+export async function undoStreamEvent(
+  supabase: SupabaseClient,
+  userId: string,
+  eventId: string
+): Promise<{
   already_reverted: boolean;
   reverted_summary: string;
 }> {
-  const supabase = getSupabaseAdmin();
-
   const { data: eventRow, error } = await supabase
     .from("stream_events")
     .select("*")
     .eq("id", eventId)
-    .single();
+    .eq("user_id", userId)
+    .maybeSingle();
 
   if (error || !eventRow) {
-    throw new Error("未找到对应的操作事件");
+    throw new PatchNotFoundError("未找到对应的操作事件");
   }
 
   if (eventRow.is_reverted) {
@@ -547,6 +612,7 @@ export async function undoStreamEvent(eventId: string): Promise<{
     const { error: delLogErr } = await supabase
       .from("context_logs")
       .delete()
+      .eq("user_id", userId)
       .in("id", snap.created_log_ids);
     if (delLogErr) throw new Error(`回滚日志失败：${delLogErr.message}`);
   }
@@ -556,6 +622,7 @@ export async function undoStreamEvent(eventId: string): Promise<{
     const { error: delTaskErr } = await supabase
       .from("tasks")
       .delete()
+      .eq("user_id", userId)
       .in("id", snap.created_task_ids);
     if (delTaskErr) throw new Error(`回滚新建任务失败：${delTaskErr.message}`);
   }
@@ -567,7 +634,8 @@ export async function undoStreamEvent(eventId: string): Promise<{
       const { error: restoreErr } = await supabase
         .from("tasks")
         .update(fields)
-        .eq("id", id);
+        .eq("id", id)
+        .eq("user_id", userId);
       if (restoreErr) {
         throw new Error(`恢复任务「${oldTask.title}」失败：${restoreErr.message}`);
       }
@@ -584,7 +652,8 @@ export async function undoStreamEvent(eventId: string): Promise<{
           status: oldMatter.status,
           updated_at: new Date().toISOString(),
         })
-        .eq("id", oldMatter.id);
+        .eq("id", oldMatter.id)
+        .eq("user_id", userId);
       if (restoreMatterErr) {
         throw new Error(
           `恢复事项「${oldMatter.title}」失败：${restoreMatterErr.message}`
@@ -593,28 +662,38 @@ export async function undoStreamEvent(eventId: string): Promise<{
     }
   }
 
-  // 4. Clean up newly created matters if no remaining tasks/logs reference them
+  // 4. Clean up newly created matters if no remaining tasks reference them
   if (snap.created_matter_ids && snap.created_matter_ids.length > 0) {
     for (const matterId of snap.created_matter_ids) {
       const { count } = await supabase
         .from("tasks")
         .select("id", { count: "exact", head: true })
+        .eq("user_id", userId)
         .eq("matter_id", matterId);
       if ((count ?? 0) === 0) {
-        await supabase.from("matters").delete().eq("id", matterId);
+        await supabase
+          .from("matters")
+          .delete()
+          .eq("id", matterId)
+          .eq("user_id", userId);
       }
     }
   }
 
-  // 5. Clean up newly created people if no remaining tasks/logs reference them
+  // 5. Clean up newly created people if no remaining tasks reference them
   if (snap.created_person_ids && snap.created_person_ids.length > 0) {
     for (const personId of snap.created_person_ids) {
       const { count } = await supabase
         .from("tasks")
         .select("id", { count: "exact", head: true })
+        .eq("user_id", userId)
         .eq("person_id", personId);
       if ((count ?? 0) === 0) {
-        await supabase.from("people").delete().eq("id", personId);
+        await supabase
+          .from("people")
+          .delete()
+          .eq("id", personId)
+          .eq("user_id", userId);
       }
     }
   }
@@ -623,7 +702,8 @@ export async function undoStreamEvent(eventId: string): Promise<{
   const { error: markErr } = await supabase
     .from("stream_events")
     .update({ is_reverted: true })
-    .eq("id", eventId);
+    .eq("id", eventId)
+    .eq("user_id", userId);
 
   if (markErr) {
     throw new Error(`标记撤销状态失败：${markErr.message}`);

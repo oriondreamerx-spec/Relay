@@ -1,4 +1,4 @@
-import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { getNowContext } from "@/lib/date";
 import type { ActiveStreamContext } from "@/types/relay";
 
@@ -21,8 +21,10 @@ export interface AssembledContext {
   people: Array<{ id: string; name: string; aliases: string[] }>;
 }
 
-export async function assembleActiveContext(): Promise<AssembledContext> {
-  const supabase = getSupabaseAdmin();
+export async function assembleActiveContext(
+  supabase: SupabaseClient,
+  userId: string
+): Promise<AssembledContext> {
   const now = getNowContext();
 
   const [tasksRes, mattersRes, archivedMattersRes, peopleRes] =
@@ -32,17 +34,20 @@ export async function assembleActiveContext(): Promise<AssembledContext> {
         .select(
           "id, title, status, matter_id, person_id, due_time_label, waiting_since, first_seen_date"
         )
+        .eq("user_id", userId)
         .in("status", ["todo", "waiting"])
         .order("created_at", { ascending: false }),
       supabase
         .from("matters")
         .select("id, title")
+        .eq("user_id", userId)
         .neq("status", "archived")
         .eq("is_template", false)
         .order("updated_at", { ascending: false }),
       supabase
         .from("matters")
         .select("id, title")
+        .eq("user_id", userId)
         .eq("status", "archived")
         .eq("is_template", false)
         .order("updated_at", { ascending: false })
@@ -50,6 +55,7 @@ export async function assembleActiveContext(): Promise<AssembledContext> {
       supabase
         .from("people")
         .select("id, name, aliases")
+        .eq("user_id", userId)
         .order("name", { ascending: true }),
     ]);
 
@@ -121,7 +127,9 @@ export function formatContextForPrompt(
   if (activeContext && activeContext.name?.trim()) {
     if (activeContext.type === "matter") {
       const statusText =
-        activeContext.status === "archived" ? "已归档(archived)" : "进行中(active)";
+        activeContext.status === "archived"
+          ? "已归档(archived)"
+          : "进行中(active)";
       sections.push(
         "",
         "【用户当前正在查看的界面上下文】",

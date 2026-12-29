@@ -1,20 +1,21 @@
 import { NextResponse } from "next/server";
-import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { buildTaskIcs } from "@/lib/ics";
+import { handleRouteError, requireUser } from "@/lib/supabase/server";
 
 export async function GET(
   _request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   try {
+    const { user, supabase } = await requireUser();
     const { id } = await context.params;
-    const supabase = getSupabaseAdmin();
 
     const { data: task, error } = await supabase
       .from("tasks")
       .select("*")
       .eq("id", id)
-      .single();
+      .eq("user_id", user.id)
+      .maybeSingle();
 
     if (error || !task) {
       return NextResponse.json({ error: "未找到该任务" }, { status: 404 });
@@ -35,6 +36,7 @@ export async function GET(
         .from("matters")
         .select("title")
         .eq("id", task.matter_id)
+        .eq("user_id", user.id)
         .maybeSingle();
       matterTitle = m?.title ?? null;
     }
@@ -44,6 +46,7 @@ export async function GET(
         .from("people")
         .select("name")
         .eq("id", task.person_id)
+        .eq("user_id", user.id)
         .maybeSingle();
       personName = p?.name ?? null;
     }
@@ -66,7 +69,6 @@ export async function GET(
       },
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "导出 .ics 失败";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return handleRouteError(err, "导出 .ics 失败");
   }
 }

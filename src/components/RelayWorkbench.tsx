@@ -2,7 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { History, Keyboard, LogOut, RefreshCw, WifiOff } from "lucide-react";
+import {
+  History,
+  Keyboard,
+  LogOut,
+  RefreshCw,
+  Settings,
+  WifiOff,
+} from "lucide-react";
 import type {
   Matter,
   StreamApiResponse,
@@ -31,6 +38,7 @@ import { MatterDrawer } from "@/components/modals/MatterDrawer";
 import { ReviewModal } from "@/components/modals/ReviewModal";
 import { EventHistoryDrawer } from "@/components/modals/EventHistoryDrawer";
 import { ShortcutSettingsModal } from "@/components/modals/ShortcutSettingsModal";
+import { SettingsDrawer } from "@/components/settings/SettingsDrawer";
 import {
   DEFAULT_SHORTCUT_SETTINGS,
   loadShortcutSettings,
@@ -80,6 +88,8 @@ export function RelayWorkbench() {
   const [reviewOpen, setReviewOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<"models" | "account">("models");
   const [shortcutSettings, setShortcutSettings] = useState<ShortcutSettings>(
     DEFAULT_SHORTCUT_SETTINGS
   );
@@ -226,8 +236,10 @@ export function RelayWorkbench() {
     };
   }, [fetchWorkspace]);
 
-  // Supabase Realtime cross-device sync
+  // Supabase Realtime cross-device sync (strictly tenant-filtered by user_id)
   useEffect(() => {
+    const userId = data.userId;
+    if (!userId) return;
     const sb = getSupabaseBrowser();
     if (!sb) return;
 
@@ -239,26 +251,27 @@ export function RelayWorkbench() {
       }, 250);
     };
 
+    const userFilter = `user_id=eq.${userId}`;
     const channel = sb
-      .channel("relay-realtime-sync")
+      .channel(`relay-realtime-sync-${userId}`)
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "tasks" },
+        { event: "*", schema: "public", table: "tasks", filter: userFilter },
         scheduleRefresh
       )
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "matters" },
+        { event: "*", schema: "public", table: "matters", filter: userFilter },
         scheduleRefresh
       )
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "people" },
+        { event: "*", schema: "public", table: "people", filter: userFilter },
         scheduleRefresh
       )
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "context_logs" },
+        { event: "*", schema: "public", table: "context_logs", filter: userFilter },
         scheduleRefresh
       )
       .subscribe();
@@ -267,7 +280,7 @@ export function RelayWorkbench() {
       if (debounceTimer) clearTimeout(debounceTimer);
       sb.removeChannel(channel);
     };
-  }, [fetchWorkspace]);
+  }, [data.userId, fetchWorkspace]);
 
   // Keyboard shortcuts: 1/2/3/4 switches views
   useEffect(() => {
@@ -291,8 +304,14 @@ export function RelayWorkbench() {
   }, []);
 
   async function handleLogout() {
+    const sb = getSupabaseBrowser();
+    if (sb) {
+      await sb.removeAllChannels().catch(() => {});
+    }
     await fetch("/api/auth/logout", { method: "POST" });
+    setSettingsOpen(false);
     router.replace("/login");
+    router.refresh();
   }
 
   async function handleToggleDone(task: Task) {
@@ -638,6 +657,7 @@ export function RelayWorkbench() {
 
   return (
     <PetProvider
+      userId={data.userId}
       lightMood={lightMood}
       serverDate={data.serverDate}
       todayDone={todayDone}
@@ -747,7 +767,7 @@ export function RelayWorkbench() {
                 <span>周报沉淀</span>
               </button>
 
-              {/* 快捷设置、操作日志 & 锁定退出 */}
+              {/* 快捷设置、操作日志、账户与模型设置 & 锁定退出 */}
               <button
                 type="button"
                 onClick={() => setShortcutsOpen(true)}
@@ -766,8 +786,20 @@ export function RelayWorkbench() {
               </button>
               <button
                 type="button"
+                onClick={() => {
+                  setSettingsTab("models");
+                  setSettingsOpen(true);
+                }}
+                title="账户与模型设置"
+                aria-label="账户与模型设置"
+                className="w-[34px] h-[34px] rounded-full bg-white/80 hover:bg-white border border-[rgba(31,28,24,0.07)] text-[#635B52] hover:text-[#1F1C18] opacity-60 hover:opacity-100 flex items-center justify-center transition-all cursor-pointer"
+              >
+                <Settings size={14} strokeWidth={1.5} />
+              </button>
+              <button
+                type="button"
                 onClick={() => void handleLogout()}
-                title="锁定退出"
+                title="退出登录"
                 className="w-[34px] h-[34px] rounded-full bg-white/80 hover:bg-white border border-[rgba(31,28,24,0.07)] text-[#635B52] hover:text-[#1F1C18] flex items-center justify-center transition-colors cursor-pointer"
               >
                 <LogOut size={14} strokeWidth={1.6} />
@@ -798,6 +830,7 @@ export function RelayWorkbench() {
           ) : activeView === "overview" ? (
             <OverviewView
               lightMood={lightMood}
+              displayName={data.displayName}
               tasks={data.tasks}
               matters={data.matters}
               templates={data.templates}
@@ -866,13 +899,18 @@ export function RelayWorkbench() {
           waitingCount={waitingCount}
           nextScheduledLabel={nextScheduledLabel}
           isOffline={isOffline}
+          hasAsrModel={data.hasAsrModel}
           shortcutSettings={shortcutSettings}
-          suspendVoiceShortcut={shortcutsOpen}
+          suspendVoiceShortcut={shortcutsOpen || settingsOpen}
           pingRequest={pingRequest}
           externalResult={externalResult}
           onStreamSuccess={handleStreamSuccess}
           onFocusSuggested={handleFocusSuggested}
           onUndoEvent={handleUndoEvent}
+          onOpenSettings={(tab) => {
+            setSettingsTab(tab ?? "models");
+            setSettingsOpen(true);
+          }}
           onNotify={notify}
         />
 
@@ -918,6 +956,16 @@ export function RelayWorkbench() {
           settings={shortcutSettings}
           onChange={handleShortcutSettingsChange}
           onClose={() => setShortcutsOpen(false)}
+        />
+
+        {/* Account & Model Settings Slide-over Drawer */}
+        <SettingsDrawer
+          open={settingsOpen}
+          initialTab={settingsTab}
+          onClose={() => setSettingsOpen(false)}
+          onSaved={() => void fetchWorkspace()}
+          onLogout={handleLogout}
+          onNotify={notify}
         />
       </div>
 

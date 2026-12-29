@@ -1,11 +1,14 @@
 import { NextResponse } from "next/server";
-import { getSupabaseAdmin } from "@/lib/supabase/admin";
-import { generateText, getNeonModel } from "@/lib/gemini";
-import { WEEKLY_REVIEW_SYSTEM_PROMPT } from "@/lib/prompts";
 import { calcDaysSince } from "@/lib/date";
+import { generateTextForUser } from "@/lib/llm/router";
+import { WEEKLY_REVIEW_SYSTEM_PROMPT } from "@/lib/prompts";
+import { handleRouteError, requireUser } from "@/lib/supabase/server";
+
+export const maxDuration = 60;
 
 export async function POST(request: Request) {
   try {
+    const { user, supabase } = await requireUser();
     const body = (await request.json()) as {
       start_date?: string;
       end_date?: string;
@@ -21,14 +24,13 @@ export async function POST(request: Request) {
     const startIso = `${body.start_date}T00:00:00.000+08:00`;
     const endIso = `${body.end_date}T23:59:59.999+08:00`;
 
-    const supabase = getSupabaseAdmin();
-
-    // Strictly fetch only status = 'done' (never 'archived') within completed_at range
+    // Strictly fetch only status = 'done' (never 'archived') within completed_at range for current user
     const [doneRes, waitingRes, mattersRes, peopleRes, logsRes] =
       await Promise.all([
         supabase
           .from("tasks")
           .select("id, title, matter_id, person_id, completed_at")
+          .eq("user_id", user.id)
           .eq("status", "done")
           .gte("completed_at", startIso)
           .lte("completed_at", endIso)
@@ -38,16 +40,22 @@ export async function POST(request: Request) {
           .select(
             "id, title, matter_id, person_id, waiting_type, waiting_since, follow_up_date"
           )
+          .eq("user_id", user.id)
           .eq("status", "waiting")
           .order("waiting_since", { ascending: true }),
         supabase
           .from("matters")
           .select("id, title, status")
+          .eq("user_id", user.id)
           .eq("is_template", false),
-        supabase.from("people").select("id, name"),
+        supabase
+          .from("people")
+          .select("id, name")
+          .eq("user_id", user.id),
         supabase
           .from("context_logs")
           .select("content, matter_id, created_at")
+          .eq("user_id", user.id)
           .gte("created_at", startIso)
           .lte("created_at", endIso)
           .order("created_at", { ascending: true }),
@@ -94,9 +102,9 @@ export async function POST(request: Request) {
       waitingLines.length > 0 ? waitingLines.join("\n") : "（当前无挂起等待项）",
     ].join("\n");
 
-    const model = getNeonModel();
-    const markdown = await generateText({
-      model,
+    const { text: markdown, modelUsed } = await generateTextForUser({
+      user,
+      tier: "smart",
       systemInstruction: WEEKLY_REVIEW_SYSTEM_PROMPT,
       prompt,
       temperature: 0.3,
@@ -105,7 +113,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       markdown,
-      model_used: model,
+      model_used: modelUsed,
       stats: {
         done_count: doneLines.length,
         logs_count: logLines.length,
@@ -113,7 +121,6 @@ export async function POST(request: Request) {
       },
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "生成周报失败";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return handleRouteError(err, "生成周报失败");
   }
 }

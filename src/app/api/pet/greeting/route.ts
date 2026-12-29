@@ -1,6 +1,4 @@
 import { NextResponse } from "next/server";
-import { getSupabaseAdmin } from "@/lib/supabase/admin";
-import { generateText, getHeliumModel } from "@/lib/gemini";
 import {
   BEIJING_TIMEZONE,
   calcDaysSince,
@@ -8,6 +6,7 @@ import {
   getBeijingDateStr,
   isSameDayInTimezone,
 } from "@/lib/date";
+import { generateTextForUser } from "@/lib/llm/router";
 import {
   DEFAULT_PET_NAMES,
   LOCAL_FALLBACK_GREETINGS,
@@ -16,6 +15,7 @@ import {
   isValidPetId,
   type PetId,
 } from "@/lib/pet-config";
+import { requireUser, UnauthorizedError } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
@@ -37,6 +37,8 @@ export async function POST(request: Request) {
   let activePetId: PetId = "shiba_mochi";
 
   try {
+    const { user, supabase } = await requireUser();
+
     const body = (await request.json().catch(() => ({}))) as {
       slot?: TimeSlot;
       force?: boolean;
@@ -51,12 +53,12 @@ export async function POST(request: Request) {
     const force = Boolean(body.force);
     const today = getBeijingDateStr();
     const yesterday = getYesterdayBeijingDateStr();
-    const supabase = getSupabaseAdmin();
 
-    // 1. Read pet_state and check cache hit (0 tokens!)
+    // 1. Read user's pet_state and check cache hit (0 tokens!)
     const { data: petRow, error: petErr } = await supabase
       .from("pet_state")
       .select("active_pet_id, pet_names, cached_greeting")
+      .eq("user_id", user.id)
       .eq("singleton_key", "default")
       .maybeSingle();
 
@@ -102,12 +104,13 @@ export async function POST(request: Request) {
       });
     }
 
-    // 2. Assemble ultra-compact work summary from tasks
+    // 2. Assemble ultra-compact work summary from current user's tasks
     const { data: tasksData } = await supabase
       .from("tasks")
       .select(
         "id, title, status, due_time, due_time_label, waiting_since, first_seen_date, completed_at, is_today_focus"
       )
+      .eq("user_id", user.id)
       .neq("status", "archived");
 
     const tasks = tasksData ?? [];
@@ -159,9 +162,9 @@ export async function POST(request: Request) {
       `当前未完成待办总数：${openTodoCount} 项`,
     ].join("\n");
 
-    const model = getHeliumModel();
-    const rawText = await generateText({
-      model,
+    const { text: rawText, modelUsed } = await generateTextForUser({
+      user,
+      tier: "fast",
       systemInstruction,
       prompt,
       temperature: 0.65,
@@ -175,7 +178,7 @@ export async function POST(request: Request) {
 
     const finalText = cleaned || pickFallback(activePetId, slot);
 
-    // 3. Persist cached_greeting back to pet_state
+    // 3. Persist cached_greeting back to current user's pet_state
     await supabase
       .from("pet_state")
       .update({
@@ -186,6 +189,7 @@ export async function POST(request: Request) {
           text: finalText,
         },
       })
+      .eq("user_id", user.id)
       .eq("singleton_key", "default");
 
     return NextResponse.json({
@@ -194,10 +198,16 @@ export async function POST(request: Request) {
       fallback: false,
       slot,
       pet_id: activePetId,
-      model_used: model,
+      model_used: modelUsed,
     });
-  } catch {
-    // Graceful silent degradation to local personality lines
+  } catch (err) {
+    if (err instanceof UnauthorizedError) {
+      return NextResponse.json(
+        { error: err.message, code: err.code },
+        { status: 401 }
+      );
+    }
+    // Graceful silent degradation to local personality lines (e.g., LLM_KEY_MISSING or timeout)
     return NextResponse.json({
       text: pickFallback(activePetId, slot),
       cached: false,

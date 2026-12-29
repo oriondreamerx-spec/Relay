@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
-import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import { handleRouteError, requireUser } from "@/lib/supabase/server";
 
 export async function GET() {
   try {
-    const supabase = getSupabaseAdmin();
+    const { user, supabase } = await requireUser();
     const { data, error } = await supabase
       .from("people")
       .select("*")
+      .eq("user_id", user.id)
       .order("name", { ascending: true });
 
     if (error) {
@@ -14,13 +15,13 @@ export async function GET() {
     }
     return NextResponse.json({ people: data ?? [] });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "获取协作人列表失败";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return handleRouteError(err, "获取协作人列表失败");
   }
 }
 
 export async function POST(request: Request) {
   try {
+    const { user, supabase } = await requireUser();
     const body = (await request.json()) as {
       name?: string;
       aliases?: string[];
@@ -35,10 +36,10 @@ export async function POST(request: Request) {
       ? Array.from(new Set(body.aliases.map((a) => a.trim()).filter(Boolean)))
       : [];
 
-    const supabase = getSupabaseAdmin();
     const { data, error } = await supabase
       .from("people")
       .insert({
+        user_id: user.id,
         name,
         aliases,
         role_note: body.role_note?.trim() || null,
@@ -51,13 +52,13 @@ export async function POST(request: Request) {
     }
     return NextResponse.json({ person: data });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "新增协作人失败";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return handleRouteError(err, "新增协作人失败");
   }
 }
 
 export async function PATCH(request: Request) {
   try {
+    const { user, supabase } = await requireUser();
     const body = (await request.json()) as {
       id?: string;
       name?: string;
@@ -82,20 +83,22 @@ export async function PATCH(request: Request) {
       patch.role_note = body.role_note?.trim() || null;
     }
 
-    const supabase = getSupabaseAdmin();
     const { data, error } = await supabase
       .from("people")
       .update(patch)
       .eq("id", body.id)
+      .eq("user_id", user.id)
       .select("*")
-      .single();
+      .maybeSingle();
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
+    if (!data) {
+      return NextResponse.json({ error: "未找到该协作人" }, { status: 404 });
+    }
     return NextResponse.json({ person: data });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "更新协作人失败";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return handleRouteError(err, "更新协作人失败");
   }
 }

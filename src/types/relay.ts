@@ -139,6 +139,7 @@ export interface StreamApiResponse {
   archived_matter_ids?: string[];
   stats?: StreamExecutionStats;
   error?: string;
+  code?: string;
 }
 
 export interface WorkspaceSnapshot {
@@ -151,4 +152,8 @@ export interface WorkspaceSnapshot {
   streamEventCount?: number;
   serverDate: string;
   timezone: string;
+  userId?: string;
+  userEmail?: string;
+  displayName?: string | null;
+  hasAsrModel?: boolean;
 }

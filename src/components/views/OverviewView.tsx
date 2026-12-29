@@ -24,6 +24,7 @@ import {
 
 interface OverviewViewProps {
   lightMood: LightMood;
+  displayName?: string | null;
   tasks: Task[];
   matters: Matter[];
   templates: Matter[];
@@ -45,6 +46,7 @@ interface OverviewViewProps {
 
 export function OverviewView({
   lightMood,
+  displayName,
   tasks,
   matters,
   templates,
@@ -265,7 +267,7 @@ export function OverviewView({
           <div className="space-y-2 max-w-[650px]">
             <div className="flex items-baseline gap-3.5 flex-wrap">
               <h1 className="font-serif-journal text-[30px] sm:text-[34px] font-semibold tracking-tight text-[#1F1C18]">
-                {greeting}
+                {displayName?.trim() ? `${greeting}，${displayName.trim()}` : greeting}
               </h1>
               <span className="font-serif-journal tabular text-[16px] text-[#9A9084]">
                 {dateLabel}

@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
-import { getSupabaseAdmin } from "@/lib/supabase/admin";
-import { generateText, getHeliumModel } from "@/lib/gemini";
-import { PING_DRAFT_SYSTEM_PROMPT } from "@/lib/prompts";
 import { calcDaysSince } from "@/lib/date";
+import { generateTextForUser } from "@/lib/llm/router";
+import { PING_DRAFT_SYSTEM_PROMPT } from "@/lib/prompts";
+import { handleRouteError, requireUser } from "@/lib/supabase/server";
 
 export async function POST(request: Request) {
   try {
+    const { user, supabase } = await requireUser();
     const body = (await request.json()) as {
       task_id?: string;
       tone?: "polite" | "direct";
@@ -15,12 +16,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "缺少 task_id" }, { status: 400 });
     }
 
-    const supabase = getSupabaseAdmin();
     const { data: task, error: taskErr } = await supabase
       .from("tasks")
       .select("*")
       .eq("id", body.task_id)
-      .single();
+      .eq("user_id", user.id)
+      .maybeSingle();
 
     if (taskErr || !task) {
       return NextResponse.json({ error: "未找到对应任务" }, { status: 404 });
@@ -32,6 +33,7 @@ export async function POST(request: Request) {
             .from("people")
             .select("name, role_note")
             .eq("id", task.person_id)
+            .eq("user_id", user.id)
             .maybeSingle()
         : Promise.resolve({ data: null }),
       task.matter_id
@@ -39,6 +41,7 @@ export async function POST(request: Request) {
             .from("matters")
             .select("title")
             .eq("id", task.matter_id)
+            .eq("user_id", user.id)
             .maybeSingle()
         : Promise.resolve({ data: null }),
       task.matter_id
@@ -46,6 +49,7 @@ export async function POST(request: Request) {
             .from("context_logs")
             .select("content, created_at")
             .eq("matter_id", task.matter_id)
+            .eq("user_id", user.id)
             .order("created_at", { ascending: false })
             .limit(5)
         : Promise.resolve({ data: [] }),
@@ -76,9 +80,9 @@ export async function POST(request: Request) {
       .filter(Boolean)
       .join("\n");
 
-    const model = getHeliumModel();
-    const draft = await generateText({
-      model,
+    const { text: draft, modelUsed } = await generateTextForUser({
+      user,
+      tier: "fast",
       systemInstruction: PING_DRAFT_SYSTEM_PROMPT,
       prompt,
       temperature: 0.45,
@@ -86,12 +90,11 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       draft,
-      model_used: model,
+      model_used: modelUsed,
       person_name: personName,
       days_waiting: daysWaiting,
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "生成催办话术失败";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return handleRouteError(err, "生成催办话术失败");
   }
 }
