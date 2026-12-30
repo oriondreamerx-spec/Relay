@@ -6,6 +6,7 @@ import base64
 import hmac
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -179,6 +180,60 @@ async def delete_skill(skill_id: str) -> dict[str, Any]:
     if not ok:
         raise HTTPException(status_code=400, detail=msg)
     return {"ok": True, "message": msg}
+
+
+@app.post("/api/skills/{skill_id}/export")
+async def export_skill_zip(skill_id: str) -> dict[str, Any]:
+    loaded = get_loaded_skill(skill_id)
+    if loaded is None or not loaded.skill_dir.exists():
+        raise HTTPException(status_code=404, detail=f"未找到本地技能：{skill_id}")
+
+    downloads_dir = Path.home() / "Downloads"
+    downloads_dir.mkdir(parents=True, exist_ok=True)
+    safe_name = sanitize_id(loaded.skill_id, "skill")
+    filename = f"{safe_name}.zip"
+    dest_path = downloads_dir / filename
+    tmp_path = downloads_dir / f".{filename}.tmp"
+
+    ignored_dirs = {"__pycache__", ".git", ".venv", ".pytest_cache", "node_modules"}
+    ignored_files = {".DS_Store"}
+    ignored_suffixes = {".pyc", ".pyo"}
+
+    try:
+        with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for item in sorted(loaded.skill_dir.rglob("*")):
+                if not item.is_file():
+                    continue
+                rel = item.relative_to(loaded.skill_dir)
+                if any(part in ignored_dirs for part in rel.parts):
+                    continue
+                if item.name in ignored_files or item.suffix.lower() in ignored_suffixes:
+                    continue
+                arcname = f"{safe_name}/{rel.as_posix()}"
+                zf.write(item, arcname=arcname)
+        tmp_path.replace(dest_path)
+    except Exception as exc:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except Exception:
+            pass
+        raise HTTPException(status_code=500, detail=f"打包技能失败：{exc}") from exc
+
+    try:
+        if sys.platform == "darwin":
+            subprocess.Popen(["open", "-R", str(dest_path)])
+        else:
+            _open_path_in_os(downloads_dir)
+    except Exception:
+        pass
+
+    return {
+        "ok": True,
+        "skill_id": loaded.skill_id,
+        "filename": filename,
+        "saved_path": str(dest_path),
+        "size_bytes": dest_path.stat().st_size,
+    }
 
 
 # --- Zero-Code Skill Package Upload & Auto-Adaptation ---

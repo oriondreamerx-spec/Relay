@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Download,
   Eye,
   EyeOff,
   FileUp,
@@ -146,6 +147,7 @@ export function SkillDrawer({
   const [aborting, setAborting] = useState(false);
   const [paused, setPaused] = useState(false);
   const [togglingPause, setTogglingPause] = useState(false);
+  const [exportingSkillId, setExportingSkillId] = useState<string | null>(null);
   const [liveWatch, setLiveWatch] = useState(true);
   const [forceHeaded, setForceHeaded] = useState(true);
   const [livePreview, setLivePreview] = useState<{
@@ -750,6 +752,28 @@ export function SkillDrawer({
       setPhase((prev) => (prev === "review" ? "running" : prev));
     } finally {
       setSubmittingReview(false);
+    }
+  }
+
+  async function handleExportSkill(skill: LocalSkillSummary) {
+    if (exportingSkillId) return;
+    setExportingSkillId(skill.id);
+    try {
+      const res = await bridge.fetchLocal<{
+        ok: boolean;
+        filename: string;
+        saved_path: string;
+        size_bytes: number;
+      }>(`/api/skills/${encodeURIComponent(skill.id)}/export`, {
+        method: "POST",
+      });
+      if (!res.ok || !res.data) {
+        onNotify(res.error || "导出技能压缩包失败");
+        return;
+      }
+      onNotify(`已导出最新技能包：${res.data.filename}（已保存至下载目录并在访达显示）`);
+    } finally {
+      setExportingSkillId(null);
     }
   }
 
@@ -1407,6 +1431,20 @@ export function SkillDrawer({
                                 ) : (
                                   <ChevronDown size={11.5} />
                                 )}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={exportingSkillId === sk.id}
+                                onClick={() => void handleExportSkill(sk)}
+                                title="导出当前最新版本的技能 .zip 压缩包（不含本机账号密码）"
+                                className="h-[28px] px-2.5 rounded-full text-[11.5px] font-medium inline-flex items-center gap-1.5 border bg-[#FAF6F0] text-[#4E4A45] border-[rgba(31,28,24,0.08)] hover:bg-[#F2ECE2] transition-colors cursor-pointer disabled:opacity-50"
+                              >
+                                {exportingSkillId === sk.id ? (
+                                  <Loader2 size={11.5} className="animate-spin" />
+                                ) : (
+                                  <Download size={11.5} />
+                                )}
+                                <span>下载包</span>
                               </button>
                             </div>
 
