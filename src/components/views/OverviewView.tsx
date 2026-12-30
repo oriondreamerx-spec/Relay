@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { CheckCircle2, ChevronRight, Loader2 } from "lucide-react";
 import type { Matter, Person, Task } from "@/types/relay";
 import { PetRoamingStage } from "@/components/pet/PetRoamingStage";
 import type { WaitingReminderTarget } from "@/components/pet/types";
@@ -71,6 +72,86 @@ export function OverviewView({
   const [newMatterTitle, setNewMatterTitle] = useState("");
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
   const [creatingMatter, setCreatingMatter] = useState(false);
+  const [doneSectionExpanded, setDoneSectionExpanded] = useState(false);
+  const [recentlyDoneIds, setRecentlyDoneIds] = useState<Set<string>>(
+    () => new Set()
+  );
+  const recentlyDoneTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(
+    new Map()
+  );
+  const prevDoneIdsRef = useRef<Set<string> | null>(null);
+
+  const scheduleLingerDone = useCallback((taskId: string) => {
+    setRecentlyDoneIds((prev) => {
+      if (prev.has(taskId)) return prev;
+      const next = new Set(prev);
+      next.add(taskId);
+      return next;
+    });
+    const existingTimer = recentlyDoneTimersRef.current.get(taskId);
+    if (existingTimer) clearTimeout(existingTimer);
+    const timer = setTimeout(() => {
+      recentlyDoneTimersRef.current.delete(taskId);
+      setRecentlyDoneIds((prev) => {
+        if (!prev.has(taskId)) return prev;
+        const next = new Set(prev);
+        next.delete(taskId);
+        return next;
+      });
+    }, 3500);
+    recentlyDoneTimersRef.current.set(taskId, timer);
+  }, []);
+
+  const clearLingerDone = useCallback((taskId: string) => {
+    const existingTimer = recentlyDoneTimersRef.current.get(taskId);
+    if (existingTimer) {
+      clearTimeout(existingTimer);
+      recentlyDoneTimersRef.current.delete(taskId);
+    }
+    setRecentlyDoneIds((prev) => {
+      if (!prev.has(taskId)) return prev;
+      const next = new Set(prev);
+      next.delete(taskId);
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    const timers = recentlyDoneTimersRef.current;
+    return () => {
+      for (const t of timers.values()) clearTimeout(t);
+      timers.clear();
+    };
+  }, []);
+
+  useEffect(() => {
+    const currentDoneIds = new Set(
+      tasks
+        .filter(
+          (t) =>
+            t.status === "done" &&
+            isSameDayInTimezone(t.completed_at, serverDate, timezone)
+        )
+        .map((t) => t.id)
+    );
+
+    if (prevDoneIdsRef.current === null) {
+      prevDoneIdsRef.current = currentDoneIds;
+      return;
+    }
+
+    for (const id of currentDoneIds) {
+      if (!prevDoneIdsRef.current.has(id)) {
+        scheduleLingerDone(id);
+      }
+    }
+    for (const id of prevDoneIdsRef.current) {
+      if (!currentDoneIds.has(id)) {
+        clearLingerDone(id);
+      }
+    }
+    prevDoneIdsRef.current = currentDoneIds;
+  }, [tasks, serverDate, timezone, scheduleLingerDone, clearLingerDone]);
 
   const heroStageRef = useRef<HTMLDivElement>(null);
   const cardsSectionRef = useRef<HTMLElement>(null);
@@ -99,16 +180,17 @@ export function OverviewView({
   const matterMap = new Map(matters.map((m) => [m.id, m.title]));
   const personMap = new Map(people.map((p) => [p.id, p]));
 
-  // Today tasks: scheduled today OR is_today_focus OR completed today (non-archived)
+  // Today tasks:
+  // - Incomplete: is_today_focus OR due today (non-archived, non-waiting)
+  // - Done: strictly completed today (prevents previous days' completed focus tasks from piling up)
   const todayTasks = tasks
     .filter((t) => {
-      if (t.status === "archived") return false;
-      if (t.status === "waiting") return false;
+      if (t.status === "archived" || t.status === "waiting") return false;
+      if (t.status === "done") {
+        return isSameDayInTimezone(t.completed_at, serverDate, timezone);
+      }
       const isDueToday = isSameDayInTimezone(t.due_time, serverDate, timezone);
-      const isDoneToday =
-        t.status === "done" &&
-        isSameDayInTimezone(t.completed_at, serverDate, timezone);
-      return t.is_today_focus || isDueToday || isDoneToday;
+      return t.is_today_focus || isDueToday;
     })
     .sort((a, b) => {
       // Incomplete first, then timed tasks earliest first
@@ -119,6 +201,15 @@ export function OverviewView({
       if (a.due_time && b.due_time) return a.due_time.localeCompare(b.due_time);
       return 0;
     });
+
+  // Visible in main focus list: all incomplete + just-completed tasks lingering for 3.5s
+  const activeTodayTasks = todayTasks.filter(
+    (t) => t.status !== "done" || recentlyDoneIds.has(t.id)
+  );
+  // Folded into collapsible "今日已完成" section once linger window finishes
+  const collapsedDoneTasks = todayTasks
+    .filter((t) => t.status === "done" && !recentlyDoneIds.has(t.id))
+    .sort((a, b) => (b.completed_at || "").localeCompare(a.completed_at || ""));
 
   // Scheduled today (not done)
   const scheduled = todayTasks.filter(
@@ -356,117 +447,239 @@ export function OverviewView({
           </div>
 
           <div className="space-y-2 flex-1 min-h-0 overflow-y-auto pr-1">
-            {todayTasks.length === 0 ? (
-              <div className="py-10 text-center space-y-2">
-                <p className="text-[13.5px] text-[#9A9084]">
-                  今日焦点还是空的，按 ⌘K 轻声说一句，或点击「✦ 推荐今日焦点」为你挑选 3 项
-                </p>
-              </div>
+            {activeTodayTasks.length === 0 ? (
+              collapsedDoneTasks.length > 0 ? (
+                <div className="py-8 text-center space-y-1.5">
+                  <div className="inline-flex items-center gap-1.5 text-[13.5px] font-medium text-[#6B7C6E]">
+                    <CheckCircle2 size={15} strokeWidth={1.8} />
+                    <span>今日焦点已全部完成</span>
+                  </div>
+                  <p className="text-[12.5px] text-[#9A9084]">
+                    享受片刻松弛，或点击「✦ 推荐今日焦点」再挑几项推进
+                  </p>
+                </div>
+              ) : (
+                <div className="py-10 text-center space-y-2">
+                  <p className="text-[13.5px] text-[#9A9084]">
+                    今日焦点还是空的，按 ⌘K 轻声说一句，或点击「✦ 推荐今日焦点」为你挑选 3 项
+                  </p>
+                </div>
+              )
             ) : (
-              todayTasks.map((t) => {
-                const isDone = t.status === "done";
-                const matterName = t.matter_id ? matterMap.get(t.matter_id) : null;
-                const canOpenDrawer = Boolean(t.matter_id && matterName);
-                const timeLabel =
-                  t.due_time_label ||
-                  (t.due_time ? formatTimeHM(t.due_time, timezone) : null);
-                const countdown = !isDone ? getCountdownText(t.due_time) : null;
-                const stagnantDays = calcDaysSince(t.first_seen_date);
+              <AnimatePresence initial={false}>
+                {activeTodayTasks.map((t) => {
+                  const isDone = t.status === "done";
+                  const matterName = t.matter_id ? matterMap.get(t.matter_id) : null;
+                  const canOpenDrawer = Boolean(t.matter_id && matterName);
+                  const timeLabel =
+                    t.due_time_label ||
+                    (t.due_time ? formatTimeHM(t.due_time, timezone) : null);
+                  const countdown = !isDone ? getCountdownText(t.due_time) : null;
+                  const stagnantDays = calcDaysSince(t.first_seen_date);
 
-                return (
-                  <div
-                    key={t.id}
-                    onClick={() => {
-                      if (canOpenDrawer && t.matter_id) {
-                        onOpenMatterDrawer(t.matter_id);
+                  return (
+                    <motion.div
+                      key={t.id}
+                      layout="position"
+                      initial={{ opacity: 0, y: -4 }}
+                      animate={{ opacity: isDone ? 0.55 : 1, y: 0 }}
+                      exit={{
+                        opacity: 0,
+                        height: 0,
+                        marginTop: 0,
+                        marginBottom: 0,
+                        overflow: "hidden",
+                      }}
+                      transition={{ duration: 0.24, ease: "easeInOut" }}
+                      onClick={() => {
+                        if (canOpenDrawer && t.matter_id) {
+                          onOpenMatterDrawer(t.matter_id);
+                        }
+                      }}
+                      title={
+                        canOpenDrawer
+                          ? `查看事项「${matterName}」详情`
+                          : undefined
                       }
-                    }}
-                    title={canOpenDrawer ? `查看事项「${matterName}」详情` : undefined}
-                    className={`group flex items-center justify-between gap-3 px-3.5 py-3 rounded-[15px] hover:bg-[#FAF6F0] transition-all ${
-                      canOpenDrawer ? "cursor-pointer" : ""
-                    } ${isDone ? "opacity-55" : ""}`}
-                  >
-                    <div className="flex items-center gap-3.5 min-w-0">
-                      <input
-                        type="checkbox"
-                        checked={isDone}
-                        onClick={(e) => e.stopPropagation()}
-                        onChange={(e) => {
-                          if (!isDone) {
-                            const rect = e.currentTarget.getBoundingClientRect();
-                            burstSparkles(
-                              rect.left + rect.width / 2,
-                              rect.top + rect.height / 2
-                            );
-                          }
-                          onToggleDone(t);
-                        }}
-                        className="tactile-check"
-                      />
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          {timeLabel && (
-                            <span className="tabular text-[12px] font-semibold px-2.5 py-0.5 rounded-full bg-[#FDF4E6] text-[#E5A24B]">
-                              {timeLabel}
+                      className={`group flex items-center justify-between gap-3 px-3.5 py-3 rounded-[15px] hover:bg-[#FAF6F0] transition-colors ${
+                        canOpenDrawer ? "cursor-pointer" : ""
+                      }`}
+                    >
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={isDone}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={(e) => {
+                            if (!isDone) {
+                              const rect =
+                                e.currentTarget.getBoundingClientRect();
+                              burstSparkles(
+                                rect.left + rect.width / 2,
+                                rect.top + rect.height / 2
+                              );
+                              scheduleLingerDone(t.id);
+                            } else {
+                              clearLingerDone(t.id);
+                            }
+                            onToggleDone(t);
+                          }}
+                          className="tactile-check"
+                        />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            {timeLabel && (
+                              <span className="tabular text-[12px] font-semibold px-2.5 py-0.5 rounded-full bg-[#FDF4E6] text-[#E5A24B]">
+                                {timeLabel}
+                              </span>
+                            )}
+                            <span
+                              className={`text-[14.5px] truncate ${
+                                isDone
+                                  ? "line-through text-[#9A9084]"
+                                  : "font-medium text-[#1F1C18]"
+                              }`}
+                            >
+                              {t.title}
                             </span>
-                          )}
-                          <span
-                            className={`text-[14.5px] truncate ${
-                              isDone
-                                ? "line-through text-[#9A9084]"
-                                : "font-medium text-[#1F1C18]"
-                            }`}
-                          >
-                            {t.title}
-                          </span>
-                          {countdown && (
-                            <span className="tabular text-[11.5px] text-[#9A9084]">
-                              {countdown}
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-2 mt-1 flex-wrap">
-                          {matterName && (
-                            <span className="text-[11.5px] px-2 py-0.5 rounded-full bg-[#F5F2EC] text-[#635B52]">
-                              {matterName}
-                            </span>
-                          )}
-                          {stagnantDays >= 4 && !isDone && (
-                            <span className="tabular text-[11.5px] px-2 py-0.5 rounded-full bg-[#FBEFE9] text-[#D46A43] font-medium">
-                              滞留 {stagnantDays} 天
-                            </span>
-                          )}
+                            {countdown && (
+                              <span className="tabular text-[11.5px] text-[#9A9084]">
+                                {countdown}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2 mt-1 flex-wrap">
+                            {matterName && (
+                              <span className="text-[11.5px] px-2 py-0.5 rounded-full bg-[#F5F2EC] text-[#635B52]">
+                                {matterName}
+                              </span>
+                            )}
+                            {stagnantDays >= 4 && !isDone && (
+                              <span className="tabular text-[11.5px] px-2 py-0.5 rounded-full bg-[#FBEFE9] text-[#D46A43] font-medium">
+                                滞留 {stagnantDays} 天
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {t.due_time && !isDone && (
-                        <a
-                          href={`/api/tasks/${t.id}/ics`}
-                          download
-                          onClick={(e) => e.stopPropagation()}
-                          className="px-3 py-1 rounded-full text-[12px] font-medium bg-[#EEF4FA] text-[#5B7FA6] hover:bg-[#E2ECF6] transition-colors"
-                        >
-                          日历 .ics
-                        </a>
-                      )}
-                      {!t.due_time && !isDone && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onToggleFocus(t);
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {t.due_time && !isDone && (
+                          <a
+                            href={`/api/tasks/${t.id}/ics`}
+                            download
+                            onClick={(e) => e.stopPropagation()}
+                            className="px-3 py-1 rounded-full text-[12px] font-medium bg-[#EEF4FA] text-[#5B7FA6] hover:bg-[#E2ECF6] transition-colors"
+                          >
+                            日历 .ics
+                          </a>
+                        )}
+                        {!t.due_time && !isDone && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onToggleFocus(t);
+                            }}
+                            className="opacity-0 group-hover:opacity-100 text-[11.5px] text-[#9A9084] hover:text-[#1F1C18] px-2 py-1 transition-opacity cursor-pointer"
+                          >
+                            取消置顶
+                          </button>
+                        )}
+                      </div>
+                    </motion.div>
+                  );
+                })}
+              </AnimatePresence>
+            )}
+
+            {collapsedDoneTasks.length > 0 && (
+              <div className="pt-2 mt-2 border-t border-[rgba(31,28,24,0.055)]">
+                <button
+                  type="button"
+                  onClick={() => setDoneSectionExpanded((v) => !v)}
+                  className="w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-[11px] text-[12px] text-[#9A9084] hover:text-[#635B52] hover:bg-[#FAF6F0]/80 transition-colors cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-1.5 tabular">
+                    <ChevronRight
+                      size={13}
+                      strokeWidth={1.8}
+                      className={`transition-transform duration-200 ${
+                        doneSectionExpanded ? "rotate-90" : ""
+                      }`}
+                    />
+                    <span>今日已完成 · {collapsedDoneTasks.length} 项</span>
+                  </span>
+                  <span className="text-[11px] opacity-75">
+                    {doneSectionExpanded ? "收起" : "展开查看"}
+                  </span>
+                </button>
+
+                {doneSectionExpanded && (
+                  <div className="mt-1 space-y-1">
+                    {collapsedDoneTasks.map((t) => {
+                      const matterName = t.matter_id
+                        ? matterMap.get(t.matter_id)
+                        : null;
+                      const canOpenDrawer = Boolean(t.matter_id && matterName);
+                      const timeLabel =
+                        t.due_time_label ||
+                        (t.due_time ? formatTimeHM(t.due_time, timezone) : null);
+
+                      return (
+                        <div
+                          key={t.id}
+                          onClick={() => {
+                            if (canOpenDrawer && t.matter_id) {
+                              onOpenMatterDrawer(t.matter_id);
+                            }
                           }}
-                          className="opacity-0 group-hover:opacity-100 text-[11.5px] text-[#9A9084] hover:text-[#1F1C18] px-2 py-1 transition-opacity cursor-pointer"
+                          title={
+                            canOpenDrawer
+                              ? `查看事项「${matterName}」详情`
+                              : undefined
+                          }
+                          className={`group flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-[13px] hover:bg-[#FAF6F0] transition-colors opacity-60 hover:opacity-85 ${
+                            canOpenDrawer ? "cursor-pointer" : ""
+                          }`}
                         >
-                          取消置顶
-                        </button>
-                      )}
-                    </div>
+                          <div className="flex items-center gap-3 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={() => {
+                                clearLingerDone(t.id);
+                                onToggleDone(t);
+                              }}
+                              className="tactile-check"
+                            />
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                {timeLabel && (
+                                  <span className="tabular text-[11.5px] font-medium px-2 py-0.5 rounded-full bg-[#FDF4E6] text-[#E5A24B]">
+                                    {timeLabel}
+                                  </span>
+                                )}
+                                <span className="text-[13.5px] line-through text-[#9A9084] truncate">
+                                  {t.title}
+                                </span>
+                              </div>
+                              {matterName && (
+                                <div className="mt-0.5">
+                                  <span className="text-[11px] px-2 py-0.5 rounded-full bg-[#F5F2EC] text-[#635B52]">
+                                    {matterName}
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
-                );
-              })
+                )}
+              </div>
             )}
           </div>
         </div>

@@ -867,11 +867,12 @@ export function RelayWorkbench() {
   // Derived metrics for header & Dynamic Island
   const todayTasks = data.tasks.filter((t) => {
     if (t.status === "archived" || t.status === "waiting") return false;
+    if (t.status === "done") {
+      return isSameDayInTimezone(t.completed_at, data.serverDate, data.timezone);
+    }
     return (
       t.is_today_focus ||
-      isSameDayInTimezone(t.due_time, data.serverDate, data.timezone) ||
-      (t.status === "done" &&
-        isSameDayInTimezone(t.completed_at, data.serverDate, data.timezone))
+      isSameDayInTimezone(t.due_time, data.serverDate, data.timezone)
     );
   });
   const todayDone = todayTasks.filter((t) => t.status === "done").length;

@@ -278,11 +278,12 @@ export function MobileCopilot({
   // Board lists
   const todayItems = tasks.filter((t) => {
     if (t.status === "archived" || t.status === "waiting") return false;
+    if (t.status === "done") {
+      return isSameDayInTimezone(t.completed_at, serverDate, timezone);
+    }
     return (
       t.is_today_focus ||
-      isSameDayInTimezone(t.due_time, serverDate, timezone) ||
-      (t.status === "done" &&
-        isSameDayInTimezone(t.completed_at, serverDate, timezone))
+      isSameDayInTimezone(t.due_time, serverDate, timezone)
     );
   });
   const allTodoItems = tasks.filter((t) => t.status === "todo");
