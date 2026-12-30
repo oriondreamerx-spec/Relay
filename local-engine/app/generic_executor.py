@@ -345,8 +345,11 @@ class GenericPlaybookExecutor(BaseSkillExecutor):
 
         skill_files = self._list_skill_files(ctx.skill_dir)
         secret_keys = ctx.secrets.list_keys()
+        memory_block = ctx.memory.render_prompt_block(limit=10) if hasattr(ctx, "memory") else ""
+        memory_section = f"{memory_block}\n\n" if memory_block else ""
         user_brief = (
             f"## 技能说明书（SKILL.md）\n{self.instructions_text[:12000]}\n\n"
+            f"{memory_section}"
             f"## 当前技能目录附带文件\n{json.dumps(skill_files, ensure_ascii=False)}\n\n"
             f"## 本机配置参数\n{json.dumps(ctx.config, ensure_ascii=False)}\n\n"
             f"## 本机已加密保存的密钥键名（仅名称，填表时可用 {{{{secret:键名}}}} 引用）\n"

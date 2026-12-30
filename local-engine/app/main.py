@@ -32,6 +32,7 @@ from app.config import (
 )
 from app.diagnostics import run_diagnostics
 from app.importer import commit_skill_import, preview_skill_import
+from app.memory_store import list_skill_traces, memory_store, read_skill_trace
 from app.models import (
     AIConfigUpdateRequest,
     AITestRequest,
@@ -245,6 +246,70 @@ async def export_skill_zip(skill_id: str) -> dict[str, Any]:
         "saved_path": str(dest_path),
         "size_bytes": dest_path.stat().st_size,
         "included_memory": included_memory,
+    }
+
+
+@app.get("/api/skills/{skill_id}/memory")
+async def get_skill_memory(skill_id: str) -> dict[str, Any]:
+    loaded = get_loaded_skill(skill_id)
+    if loaded is None:
+        raise HTTPException(status_code=404, detail=f"未找到本地技能：{skill_id}")
+    mem = memory_store.load(loaded.skill_id)
+    return {
+        "ok": True,
+        "skill_id": loaded.skill_id,
+        "updated_at": mem.updated_at,
+        "active_count": sum(1 for e in mem.entries if e.status == "active"),
+        "entries": [e.model_dump() for e in mem.entries],
+    }
+
+
+@app.delete("/api/skills/{skill_id}/memory/{entry_id}")
+async def delete_skill_memory_entry(skill_id: str, entry_id: str) -> dict[str, Any]:
+    loaded = get_loaded_skill(skill_id)
+    if loaded is None:
+        raise HTTPException(status_code=404, detail=f"未找到本地技能：{skill_id}")
+    deleted = memory_store.delete_entry(loaded.skill_id, entry_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail=f"未找到记忆条目：{entry_id}")
+    return {"ok": True, "skill_id": loaded.skill_id, "deleted_id": entry_id}
+
+
+@app.delete("/api/skills/{skill_id}/memory")
+async def clear_skill_memory(skill_id: str) -> dict[str, Any]:
+    loaded = get_loaded_skill(skill_id)
+    if loaded is None:
+        raise HTTPException(status_code=404, detail=f"未找到本地技能：{skill_id}")
+    memory_store.clear(loaded.skill_id)
+    return {"ok": True, "skill_id": loaded.skill_id}
+
+
+@app.get("/api/skills/{skill_id}/traces")
+async def get_skill_traces(skill_id: str, limit: int = 15) -> dict[str, Any]:
+    loaded = get_loaded_skill(skill_id)
+    if loaded is None:
+        raise HTTPException(status_code=404, detail=f"未找到本地技能：{skill_id}")
+    safe_limit = max(1, min(limit, 30))
+    return {
+        "ok": True,
+        "skill_id": loaded.skill_id,
+        "traces": list_skill_traces(loaded.skill_id, limit=safe_limit),
+    }
+
+
+@app.get("/api/skills/{skill_id}/traces/{run_id}")
+async def get_skill_trace_detail(skill_id: str, run_id: str) -> dict[str, Any]:
+    loaded = get_loaded_skill(skill_id)
+    if loaded is None:
+        raise HTTPException(status_code=404, detail=f"未找到本地技能：{skill_id}")
+    events = read_skill_trace(loaded.skill_id, run_id)
+    if not events:
+        raise HTTPException(status_code=404, detail=f"未找到运行轨迹：{run_id}")
+    return {
+        "ok": True,
+        "skill_id": loaded.skill_id,
+        "run_id": run_id,
+        "events": events,
     }
 
 

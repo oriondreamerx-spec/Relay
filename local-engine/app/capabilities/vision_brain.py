@@ -282,6 +282,7 @@ class AgentBrain:
         goal: str,
         recent_history: list[dict[str, Any]] | None = None,
         skill_rules: str = "",
+        memory_block: str = "",
         extra_context: dict[str, Any] | None = None,
         screenshot_base64: str | None = None,
         mime_type: str = "image/jpeg",
@@ -306,10 +307,12 @@ class AgentBrain:
             if skill_rules.strip()
             else ""
         )
+        memory_section = f"\n{memory_block.strip()[:2000]}\n" if memory_block.strip() else ""
         user_prompt = (
-            f"{rules_section}\n"
+            f"{rules_section}"
+            f"{memory_section}\n"
             f"## 当前现场上下文（JSON）\n{json.dumps(payload, ensure_ascii=False, indent=2)}\n\n"
-            "请结合截图（如有）和现场上下文诊断原因，并给出下一步可验证的恢复动作。"
+            "请结合截图（如有）、历史持久记忆和现场上下文诊断原因，并给出下一步可验证的恢复动作。"
         )
 
         img_b64 = screenshot_base64 or observation.get("screenshot_b64")

@@ -12,6 +12,7 @@ from typing import Any, Literal
 from fastapi import WebSocket
 
 from app.capabilities.l3_gui import EmergencyStopTriggeredError, L3GuiCapability
+from app.memory_store import RunTraceRecorder
 from app.models import (
     AssertionItem,
     DiffItem,
@@ -77,6 +78,7 @@ class RunContext:
             params=params,
             live_watch_enabled=self.live_watch_enabled,
         )
+        self.trace = RunTraceRecorder(skill_id=skill_id, run_id=run_id)
 
     def check_aborted(self) -> None:
         if self.abort_event.is_set():
@@ -168,6 +170,14 @@ class RunContext:
             return
 
     async def emit_started(self) -> None:
+        self.trace.record(
+            "run_started",
+            {
+                "skill_id": self.skill_id,
+                "skill_name": self.skill_name,
+                "params": self.params,
+            },
+        )
         await self._manager.broadcast(
             {
                 "type": "run_started",
@@ -203,6 +213,16 @@ class RunContext:
                 break
         if not replaced:
             self.snapshot.steps.append(step)
+
+        self.trace.record(
+            "step_error" if status == "error" else "step_update",
+            {
+                "step_id": step_id,
+                "label": label,
+                "status": status,
+                "detail": detail or "",
+            },
+        )
 
         await self._manager.broadcast(
             {
@@ -258,6 +278,7 @@ class RunContext:
             attempt=attempt,
             hint=hint,
         )
+        self.trace.record("captcha_required", {"attempt": attempt, "hint": hint})
         await self._manager.broadcast(
             {
                 "type": "captcha_required",
@@ -290,6 +311,13 @@ class RunContext:
         self.snapshot.pending_captcha = None
         self.snapshot.manual_takeover_active = True
         self.snapshot.manual_takeover_message = message
+        self.trace.record(
+            "human_takeover_started",
+            {
+                "message": message,
+                "before_url": self.snapshot.live_preview_url or "",
+            },
+        )
         await self._manager.broadcast(
             {
                 "type": "manual_takeover_active",
@@ -298,11 +326,19 @@ class RunContext:
             }
         )
         try:
-            return await self._wait_with_abort(
+            res = await self._wait_with_abort(
                 fut,
                 timeout=timeout,
                 timeout_msg="等待手动接管登录超时（300 秒）",
             )
+            self.trace.record(
+                "human_takeover_finished",
+                {
+                    "after_url": self.snapshot.live_preview_url or "",
+                    "action": res.get("action", "manual_done") if isinstance(res, dict) else "manual_done",
+                },
+            )
+            return res
         finally:
             self._manual_future = None
             self.snapshot.manual_takeover_active = False
@@ -386,6 +422,13 @@ class RunContext:
                 fut,
                 timeout=timeout,
                 timeout_msg="等待人工红线过目确认超时（600 秒）",
+            )
+            self.trace.record(
+                "review_decision",
+                {
+                    "approved": bool(result.get("approved", False)) if isinstance(result, dict) else False,
+                    "blocked_reasons": blocked,
+                },
             )
             self.snapshot.status = "running"
             return result
@@ -478,6 +521,16 @@ class RunContext:
         self.snapshot.pending_review = None
         self.snapshot.manual_takeover_active = False
         self.snapshot.error = result.error
+
+        self.trace.record(
+            "run_completed",
+            {
+                "status": self.snapshot.status,
+                "summary": self.snapshot.summary,
+                "error": self.snapshot.error or "",
+                "output_dir": self.snapshot.output_dir or "",
+            },
+        )
 
         await self._manager.broadcast(
             {
@@ -578,6 +631,15 @@ class RunManager:
             manifest=manifest,
             config=config,
         )
+        # Register secret values with the trace recorder so credentials are always scrubbed
+        try:
+            sec_vals = [
+                str(skill_ctx.secrets.get(k) or "")
+                for k in skill_ctx.secrets.list_keys()
+            ]
+            run_ctx.trace.set_secret_values([v for v in sec_vals if v])
+        except Exception:
+            pass
 
         async def _runner_wrapper() -> None:
             estop_armed = False

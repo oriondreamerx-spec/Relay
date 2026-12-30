@@ -26,6 +26,7 @@ from app.capabilities.vision_brain import (
     VisionGrounderError,
     VisionLocateResult,
 )
+from app.memory_store import MemoryEntry, SkillMemoryFacade
 from app.models import (
     AssertionItem,
     DiffItem,
@@ -208,6 +209,12 @@ class SkillContext:
         allow_ai = bool(manifest.get("allow_cloud_ai", True))
         self.ui = SkillUIBridge(run_ctx)
         self.secrets = SkillSecretsFacade(skill_id)
+        self.memory = SkillMemoryFacade(
+            skill_id,
+            run_id=self.run_id,
+            secret_provider=self.secrets,
+        )
+        self.trace = getattr(run_ctx, "trace", None)
         self.llm = CloudAIClient(allow_cloud_ai=allow_ai)
         self.brain = AgentBrain(self.llm)
         self.l1 = L1Namespace()
@@ -216,6 +223,8 @@ class SkillContext:
             check_aborted=self.check_aborted,
             run_ctx=run_ctx,
             brain=self.brain,
+            memory=self.memory,
+            trace=self.trace,
         )
         self.l3 = L3GuiCapability(ai_client=self.llm, brain=self.brain)
         self.skill_instructions: str = self._load_skill_instructions(skill_dir)
@@ -259,11 +268,13 @@ __all__ = [
     "DisambiguateOption",
     "DisambiguateReply",
     "EditableSoftField",
+    "MemoryEntry",
     "OutputFileItem",
     "PageObservation",
     "PreviewBlock",
     "ReviewReply",
     "SkillContext",
+    "SkillMemoryFacade",
     "SkillResult",
     "VisionGrounderError",
     "VisionLocateResult",

@@ -391,6 +391,21 @@ async def preview_skill_import(
             )
         )
 
+    if (stage_dir / "memory.json").exists():
+        try:
+            mem_raw = json.loads((stage_dir / "memory.json").read_text(encoding="utf-8"))
+            mem_count = len(mem_raw.get("entries") or []) if isinstance(mem_raw, dict) else 0
+            checks.append(
+                ImportAdaptCheck(
+                    id="skill_memory",
+                    label="附带技能经验记忆（memory.json）",
+                    ok=True,
+                    detail=f"检测到 {mem_count} 条脱敏实战经验，安装后将自动合并到本机记忆库",
+                )
+            )
+        except Exception:
+            pass
+
     if (stage_dir / "requirements.txt").exists():
         warnings.append("技能包包含额外 requirements.txt，若使用非标准库请确认已安装至本机 Python 环境。")
 
@@ -457,6 +472,21 @@ def commit_skill_import(
         shutil.rmtree(dest_dir)
 
     shutil.move(str(stage_dir), str(dest_dir))
+
+    # Merge bundled sanitized memory.json into ~/.dawn/skills/<skill_id>/memory.json
+    bundled_memory = dest_dir / "memory.json"
+    if bundled_memory.exists() and bundled_memory.is_file():
+        try:
+            from app.memory_store import memory_store
+
+            memory_store.merge_imported_memory(skill_id, bundled_memory)
+        except Exception:
+            pass
+        try:
+            bundled_memory.unlink(missing_ok=True)
+        except Exception:
+            pass
+
     _write_state_meta(
         skill_id,
         {

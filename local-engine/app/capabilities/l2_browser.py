@@ -125,6 +125,8 @@ class BrowserSession:
         check_aborted: Callable[[], None] | None = None,
         run_ctx: Any = None,
         brain: AgentBrain | None = None,
+        memory: Any = None,
+        trace: Any = None,
     ) -> None:
         self.profile_dir = profile_dir
         self._run_ctx = run_ctx
@@ -132,6 +134,8 @@ class BrowserSession:
         self._ui = ui_bridge
         self._check_aborted = check_aborted or (lambda: None)
         self._brain = brain
+        self._memory = memory
+        self._trace = trace
         self._pw: Playwright | None = None
         self.context: BrowserContext | None = None
         self.page: Page | None = None
@@ -896,6 +900,30 @@ class BrowserSession:
                 }
             )
             if verified:
+                if self._trace is not None:
+                    self._trace.record(
+                        "oav_result",
+                        {
+                            "goal": goal,
+                            "ok": True,
+                            "used_strategy": strat.name,
+                            "attempts": attempts,
+                        },
+                    )
+                # If a fallback strategy succeeded after earlier strategy failed, persist the winning tactic
+                if len(attempts) > 1 and self._memory is not None:
+                    failed_names = [a["strategy"] for a in attempts[:-1] if not a.get("ok")]
+                    try:
+                        self._memory.record(
+                            category="playbook_win",
+                            symptom=f"执行目标「{goal or '页面操作'}」时，策略 {', '.join(failed_names)} 未生效",
+                            root_cause="默认打法未引起预期页面状态变化",
+                            action_hint=f"优先改用已验证有效的策略「{strat.name}」",
+                            confidence=0.78,
+                            source="runtime_oav",
+                        )
+                    except Exception:
+                        pass
                 return ActionVerifyResult(
                     ok=True,
                     used_strategy=strat.name,
@@ -909,17 +937,35 @@ class BrowserSession:
             p = self._active_page(page)
             snap_with_img = await self.observe(p, include_screenshot=True, probe_js=probe_js)
             combined_history = [*(recent_history or []), *attempts]
+            memory_block = ""
+            if self._memory is not None:
+                try:
+                    memory_block = str(self._memory.render_prompt_block(limit=10) or "")
+                except Exception:
+                    memory_block = ""
             try:
                 diagnosis = await self._brain.diagnose(
                     snap_with_img.to_dict(include_screenshot=False),
                     goal=goal or "让当前操作产生预期效果并解除页面阻断",
                     recent_history=combined_history,
                     skill_rules=skill_rules,
+                    memory_block=memory_block,
                     screenshot_base64=snap_with_img.screenshot_b64,
                     mime_type="image/jpeg",
                     min_confidence=min_ai_confidence,
                 )
             except Exception as exc:
+                if self._trace is not None:
+                    self._trace.record(
+                        "oav_result",
+                        {
+                            "goal": goal,
+                            "ok": False,
+                            "used_strategy": "",
+                            "attempts": attempts,
+                            "error": str(exc),
+                        },
+                    )
                 return ActionVerifyResult(
                     ok=False,
                     used_strategy="",
@@ -927,6 +973,20 @@ class BrowserSession:
                     after=snap_with_img,
                     attempts=attempts,
                     error=f"预设策略均未验证生效，且 AI 诊断调用失败：{exc}",
+                )
+
+            if self._trace is not None:
+                self._trace.record(
+                    "ai_diagnosis",
+                    {
+                        "goal": goal,
+                        "page_state": diagnosis.page_state,
+                        "root_cause": diagnosis.root_cause,
+                        "recommended_action": diagnosis.recommended_action.model_dump(),
+                        "confidence": diagnosis.confidence,
+                        "need_human": diagnosis.need_human,
+                        "lesson_learned": diagnosis.lesson_learned,
+                    },
                 )
 
             if diagnosis.need_human:
@@ -938,6 +998,17 @@ class BrowserSession:
                         "confidence": diagnosis.confidence,
                     }
                 )
+                if self._trace is not None:
+                    self._trace.record(
+                        "oav_result",
+                        {
+                            "goal": goal,
+                            "ok": False,
+                            "used_strategy": "ai_escalate_human",
+                            "need_human": True,
+                            "attempts": attempts,
+                        },
+                    )
                 return ActionVerifyResult(
                     ok=False,
                     used_strategy="ai_escalate_human",
@@ -970,6 +1041,31 @@ class BrowserSession:
                     "after_metrics": after_ai.metrics,
                 }
             )
+            if self._trace is not None:
+                self._trace.record(
+                    "oav_result",
+                    {
+                        "goal": goal,
+                        "ok": verified_ai,
+                        "used_strategy": f"ai_recovery:{diagnosis.recommended_action.action}" if verified_ai else "",
+                        "attempts": attempts,
+                        "error": ai_err,
+                    },
+                )
+            if verified_ai and self._memory is not None:
+                lesson = diagnosis.lesson_learned.strip() or diagnosis.recommended_action.reason.strip()
+                if lesson:
+                    try:
+                        self._memory.record(
+                            category="known_pitfall" if diagnosis.is_blocked_by_popup else "playbook_win",
+                            symptom=diagnosis.page_state or ("; ".join(snap_with_img.dialogs[:2])),
+                            root_cause=diagnosis.root_cause,
+                            action_hint=lesson,
+                            confidence=max(0.75, min(0.92, diagnosis.confidence)),
+                            source="ai_diagnosis",
+                        )
+                    except Exception:
+                        pass
             return ActionVerifyResult(
                 ok=verified_ai,
                 used_strategy=f"ai_recovery:{diagnosis.recommended_action.action}" if verified_ai else "",
@@ -982,6 +1078,17 @@ class BrowserSession:
                 error=ai_err,
             )
 
+        if self._trace is not None:
+            self._trace.record(
+                "oav_result",
+                {
+                    "goal": goal,
+                    "ok": False,
+                    "used_strategy": "",
+                    "attempts": attempts,
+                    "error": "所有预设策略均未通过效果验证",
+                },
+            )
         return ActionVerifyResult(
             ok=False,
             used_strategy="",
@@ -1002,11 +1109,15 @@ class L2BrowserCapability:
         check_aborted: Callable[[], None] | None = None,
         run_ctx: Any = None,
         brain: AgentBrain | None = None,
+        memory: Any = None,
+        trace: Any = None,
     ) -> None:
         self._ui = ui_bridge
         self._check_aborted = check_aborted
         self._run_ctx = run_ctx
         self._brain = brain
+        self._memory = memory
+        self._trace = trace
 
     def create_session(
         self,
@@ -1023,6 +1134,8 @@ class L2BrowserCapability:
             check_aborted=self._check_aborted,
             run_ctx=self._run_ctx,
             brain=self._brain,
+            memory=self._memory,
+            trace=self._trace,
         )
 
     @asynccontextmanager
