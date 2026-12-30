@@ -58,6 +58,9 @@ class SkillSecretsFacade:
     def has(self, key: str) -> bool:
         return self._store.has_secret(self._ns, key)
 
+    def list_keys(self) -> list[str]:
+        return self._store.list_keys(self._ns)
+
     def delete(self, key: str) -> None:
         self._store.delete_secret(self._ns, key)
 

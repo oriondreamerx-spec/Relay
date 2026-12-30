@@ -97,7 +97,7 @@ def _heuristic_manifest_from_markdown(
 
     lower_all = (md_text + " " + " ".join(files_detected)).lower()
     layers: list[str] = ["L1"]
-    if any(k in lower_all for k in ("playwright", "browser", "网页", "教务", "登录", "captcha", "验证码")):
+    if any(k in lower_all for k in ("playwright", "browser", "网页", "网站", "浏览器", "l2_", "教务", "登录", "captcha", "验证码")):
         layers.append("L2")
     need_ax = False
     need_screen = False

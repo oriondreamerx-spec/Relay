@@ -242,6 +242,117 @@ class BrowserSession:
 
         raise RuntimeError(f"图形验证码连续尝试 {max_attempts} 次未通过，已停止保护账号安全")
 
+    async def inspect_page(
+        self,
+        page: Page,
+        *,
+        max_elements: int = 50,
+        include_text: bool = True,
+        frame_selector: str | None = None,
+    ) -> dict[str, Any]:
+        """Return a compact, selector-friendly snapshot of the current page or iframe."""
+        self._check_aborted()
+        target: Any = page
+        if frame_selector:
+            frame_el = await page.locator(frame_selector).first.element_handle(timeout=5000)
+            frame_obj = await frame_el.content_frame() if frame_el else None
+            if frame_obj is None:
+                raise RuntimeError(f"未找到匹配的 iframe：{frame_selector}")
+            target = frame_obj
+
+        safe_max = max(5, min(int(max_elements), 100))
+        js = """
+        (opts) => {
+          const isVisible = (el) => {
+            if (!el) return false;
+            const style = window.getComputedStyle(el);
+            if (!style || style.display === 'none' || style.visibility === 'hidden' || parseFloat(style.opacity || '1') === 0) {
+              return false;
+            }
+            const rect = el.getBoundingClientRect();
+            return rect.width > 1 && rect.height > 1;
+          };
+          const cssEscape = (s) => String(s).replace(/([#.;:?+*~'^$\\[\\]()=>|/@])/g, '\\\\$1');
+          const suggestSelector = (el) => {
+            const tag = el.tagName.toLowerCase();
+            if (el.id) return '#' + cssEscape(el.id);
+            const name = el.getAttribute('name');
+            if (name) return `${tag}[name="${name.replace(/"/g, '\\\\"')}"]`;
+            const testId = el.getAttribute('data-testid');
+            if (testId) return `[data-testid="${testId.replace(/"/g, '\\\\"')}"]`;
+            const aria = el.getAttribute('aria-label');
+            if (aria) return `${tag}[aria-label="${aria.replace(/"/g, '\\\\"')}"]`;
+            const placeholder = el.getAttribute('placeholder');
+            if (placeholder) return `${tag}[placeholder="${placeholder.replace(/"/g, '\\\\"')}"]`;
+            const href = tag === 'a' ? el.getAttribute('href') : null;
+            if (href && href.length < 80 && !href.startsWith('javascript:')) {
+              return `a[href="${href.replace(/"/g, '\\\\"')}"]`;
+            }
+            const txt = (el.innerText || el.value || '').trim().replace(/\\s+/g, ' ');
+            if (txt && txt.length <= 28 && ['button', 'a'].includes(tag)) {
+              return `${tag}:has-text("${txt.replace(/"/g, '\\\\"')}")`;
+            }
+            if (el.classList && el.classList.length > 0) {
+              return `${tag}.${cssEscape(el.classList[0])}`;
+            }
+            return tag;
+          };
+
+          const selectorQuery = 'a, button, input, select, textarea, [role="button"], img';
+          const nodes = Array.from(document.querySelectorAll(selectorQuery));
+          const elements = [];
+          for (const el of nodes) {
+            if (elements.length >= opts.maxElements) break;
+            if (!isVisible(el)) continue;
+            const tag = el.tagName.toLowerCase();
+            if (tag === 'img') {
+              const meta = `${el.id || ''} ${el.alt || ''} ${el.src || ''} ${el.className || ''}`.toLowerCase();
+              if (!/(captcha|verify|code|vcode|yzm|校验|验证)/.test(meta)) continue;
+            }
+            const inputType = tag === 'input' ? (el.getAttribute('type') || 'text').toLowerCase() : null;
+            if (inputType === 'hidden') continue;
+            const rawText = (el.innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 60);
+            const rawVal = (tag === 'input' || tag === 'textarea' || tag === 'select')
+              ? (inputType === 'password' ? (el.value ? '***' : '') : String(el.value || '').slice(0, 60))
+              : '';
+            const item = {
+              tag,
+              selector: suggestSelector(el),
+            };
+            if (inputType) item.type = inputType;
+            if (rawText) item.text = rawText;
+            if (el.getAttribute('placeholder')) item.placeholder = el.getAttribute('placeholder').slice(0, 50);
+            if (el.getAttribute('aria-label')) item.aria_label = el.getAttribute('aria-label').slice(0, 50);
+            if (el.getAttribute('alt')) item.alt = el.getAttribute('alt').slice(0, 50);
+            if (rawVal) item.value = rawVal;
+            elements.push(item);
+          }
+
+          const iframes = Array.from(document.querySelectorAll('iframe'))
+            .filter(isVisible)
+            .slice(0, 10)
+            .map((f) => ({
+              id: f.id || '',
+              name: f.getAttribute('name') || '',
+              src: (f.getAttribute('src') || '').slice(0, 120),
+              selector: suggestSelector(f),
+            }));
+
+          const textExcerpt = opts.includeText
+            ? ((document.body && document.body.innerText) || '').replace(/\\n{3,}/g, '\\n\\n').trim().slice(0, 2500)
+            : '';
+
+          return {
+            url: window.location.href,
+            title: document.title || '',
+            text_excerpt: textExcerpt,
+            interactive_elements: elements,
+            iframes,
+          };
+        }
+        """
+        return await target.evaluate(js, {"maxElements": safe_max, "includeText": bool(include_text)})
+
     @staticmethod
     async def _is_visible(page: Page, selector: str, timeout_ms: int = 1200) -> bool:
         try:
@@ -263,6 +374,21 @@ class L2BrowserCapability:
         self._ui = ui_bridge
         self._check_aborted = check_aborted
 
+    def create_session(
+        self,
+        profile_name: str = "default",
+        *,
+        headed: bool = False,
+        profile_dir: Path | None = None,
+    ) -> BrowserSession:
+        target_dir = profile_dir if profile_dir is not None else get_browser_profile_dir(profile_name)
+        return BrowserSession(
+            profile_dir=target_dir,
+            headed=headed,
+            ui_bridge=self._ui,
+            check_aborted=self._check_aborted,
+        )
+
     @asynccontextmanager
     async def session(
         self,
@@ -271,13 +397,7 @@ class L2BrowserCapability:
         headed: bool = False,
         profile_dir: Path | None = None,
     ) -> AsyncIterator[BrowserSession]:
-        target_dir = profile_dir if profile_dir is not None else get_browser_profile_dir(profile_name)
-        sess = BrowserSession(
-            profile_dir=target_dir,
-            headed=headed,
-            ui_bridge=self._ui,
-            check_aborted=self._check_aborted,
-        )
+        sess = self.create_session(profile_name=profile_name, headed=headed, profile_dir=profile_dir)
         await sess.start()
         try:
             yield sess
