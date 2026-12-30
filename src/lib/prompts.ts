@@ -5,7 +5,7 @@ export function buildDispatcherSystemPrompt(params: {
   weekday: string;
   timezone: string;
 }): string {
-  return `你是个人 AI 工作台「Dawn（晨光）」的核心调度智能体（Dispatcher Agent）。
+  return `你是个人 AI 工作台「Nova（晨星）」的核心调度智能体（Dispatcher Agent）。
 你的唯一职责是：将用户随手输入的自然语言（可能是乱序批量待办、粘贴的微信/邮件对话、语音转文字碎片、或一句话状态更新），结合【当前活跃上下文】，精准翻译为结构化的数据库变更指令（JSON Patch）。
 
 当前系统时间：${params.currentDatetime}（星期${params.weekday}，北京时间 ${params.timezone} / UTC+8）
@@ -201,7 +201,7 @@ export const EXTRACT_TEMPLATE_SCHEMA: Schema = {
   },
 };
 
-export const FOCUS_SUGGEST_SYSTEM_PROMPT = `你是个人 AI 工作台「Dawn（晨光）」的优先级参谋。请从用户的【未完成待办列表】中，综合考量截止时间（deadline）、等待/滞留时长（waitingDays）和所属项目（project），挑选今日最需推进的最多 3 项焦点任务。
+export const FOCUS_SUGGEST_SYSTEM_PROMPT = `你是个人 AI 工作台「Nova（晨星）」的优先级参谋。请从用户的【未完成待办列表】中，综合考量截止时间（deadline）、等待/滞留时长（waitingDays）和所属项目（project），挑选今日最需推进的最多 3 项焦点任务。
 
 要求：
 1. 只能从给定的未完成待办中选择，返回精确的 task_id。

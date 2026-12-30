@@ -38,12 +38,12 @@ export function buildTaskIcs(params: {
   const descParts = [];
   if (params.matterTitle) descParts.push(`归属事项：${params.matterTitle}`);
   if (params.personName) descParts.push(`协作人：${params.personName}`);
-  descParts.push("来源：Dawn（晨光）Personal AI Workspace");
+  descParts.push("来源：Nova（晨星）Personal AI Workspace");
 
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Dawn//Personal AI Workspace//ZH",
+    "PRODID:-//Nova//Personal AI Workspace//ZH",
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
     "X-WR-TIMEZONE:Asia/Shanghai",

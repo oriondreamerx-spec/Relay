@@ -88,7 +88,7 @@ export const PetDiaryResultSchema = z.object({
   title: z
     .string()
     .nullish()
-    .transform((v) => v?.trim() || "晨光陪伴小记"),
+    .transform((v) => v?.trim() || "晨星陪伴小记"),
   mood_tag: z
     .string()
     .nullish()

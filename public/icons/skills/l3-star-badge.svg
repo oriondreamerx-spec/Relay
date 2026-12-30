@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="crest-L3" x1="16" y1="16" x2="112" y2="112" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8B7CF6"/>
+      <stop offset="100%" stop-color="#9B7CF8"/>
+    </linearGradient>
+    <radialGradient id="core-L3" cx="38%" cy="32%" r="68%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.96"/>
+      <stop offset="65%" stop-color="#F3F0FF" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#9B7CF8" stop-opacity="0.28"/>
+    </radialGradient>
+  </defs>
+  <!-- Outer 12-point geometric prism star facets (3 rotated squares) -->
+  <g transform="translate(64 64)">
+    <rect x="-41" y="-41" width="82" height="82" rx="4" fill="url(#crest-L3)" fill-opacity="0.16" stroke="url(#crest-L3)" stroke-width="2.2" transform="rotate(0)"/>
+    <rect x="-41" y="-41" width="82" height="82" rx="4" fill="url(#crest-L3)" fill-opacity="0.16" stroke="url(#crest-L3)" stroke-width="2.2" transform="rotate(30)"/>
+    <rect x="-41" y="-41" width="82" height="82" rx="4" fill="url(#crest-L3)" fill-opacity="0.16" stroke="url(#crest-L3)" stroke-width="2.2" transform="rotate(60)"/>
+  </g>
+  <!-- Translucent crystalline medallion -->
+  <circle cx="64" cy="64" r="39" fill="url(#core-L3)" stroke="url(#crest-L3)" stroke-width="2.4"/>
+  <circle cx="64" cy="64" r="35" stroke="#FFFFFF" stroke-opacity="0.72" stroke-width="1.4"/>
+  <!-- Inner capability glyph -->
+  <g stroke="#6E5CE6" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <rect x="44" y="41" width="40" height="27" rx="4.5"/>
+    <line x1="44" y1="61" x2="84" y2="61"/>
+    <line x1="64" y1="68" x2="64" y2="74"/>
+    <line x1="55" y1="74" x2="73" y2="74"/>
+  </g>
+  <!-- Crisp layer code -->
+  <text x="64" y="92" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="16" font-weight="700" letter-spacing="0.04em" fill="#6E5CE6">L3</text>
+</svg>

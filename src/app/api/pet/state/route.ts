@@ -202,7 +202,7 @@ export async function PATCH(request: Request) {
         if (current.snacks_balance < price) {
           return NextResponse.json(
             {
-              error: `晨光零食不足，还需要 ${price - current.snacks_balance} 颗零食`,
+              error: `晨星零食不足，还需要 ${price - current.snacks_balance} 颗零食`,
             },
             { status: 400 }
           );
@@ -223,7 +223,7 @@ export async function PATCH(request: Request) {
         }
         if (!current.unlocked_pets.includes(petId)) {
           return NextResponse.json(
-            { error: "请先用晨光零食领养该伙伴" },
+            { error: "请先用晨星零食领养该伙伴" },
             { status: 400 }
           );
         }
@@ -266,7 +266,7 @@ export async function PATCH(request: Request) {
         if (current.snacks_balance < price) {
           return NextResponse.json(
             {
-              error: `晨光零食不足，还需要 ${price - current.snacks_balance} 颗零食`,
+              error: `晨星零食不足，还需要 ${price - current.snacks_balance} 颗零食`,
             },
             { status: 400 }
           );

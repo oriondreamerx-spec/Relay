@@ -71,7 +71,7 @@ export async function POST(request: Request) {
       const textRes = await generateTextForUser({
         user,
         tier,
-        systemInstruction: "你是 Dawn 工作台连通性测试助手，请用不超过 10 个字的简短中文回复“连接成功”。",
+        systemInstruction: "你是 Nova 工作台连通性测试助手，请用不超过 10 个字的简短中文回复“连接成功”。",
         prompt: "请回复连接成功",
         temperature: 0.1,
         timeoutMs: 20000,

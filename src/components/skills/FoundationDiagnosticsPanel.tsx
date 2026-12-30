@@ -15,6 +15,7 @@ import {
   XCircle,
 } from "lucide-react";
 import type { LocalBridgeState } from "@/hooks/useLocalBridge";
+import { SkillLayerBadge } from "@/components/skills/SkillLayerBadge";
 import type {
   DiagnosticsResponse,
   LocalAIConfigResponse,
@@ -205,7 +206,7 @@ export function FoundationDiagnosticsPanel({
     return (
       <div className="rounded-[18px] bg-white border border-[rgba(31,28,24,0.07)] p-5 text-[12.5px] text-[#635B52] space-y-2">
         <p className="font-semibold text-[#1F1C18]">请先连接本地技能引擎</p>
-        <p>在 Mac 版 Dawn 桌面端启动后，可在此检查 L1/L2/L3 权限、配置本机 AI 模型与运行分层体检。</p>
+        <p>在 Mac 版 Nova 桌面端启动后，可在此检查 L1/L2/L3 权限、配置本机 AI 模型与运行分层体检。</p>
       </div>
     );
   }
@@ -463,12 +464,12 @@ export function FoundationDiagnosticsPanel({
         <div className="flex flex-wrap gap-1.5">
           {(
             [
-              { scope: "l1", label: "体检 L1（文件/Word/主数据/Diff）" },
-              { scope: "l2", label: "体检 L2（Playwright/Cookie/反假HTML）" },
-              { scope: "l3_readonly", label: "体检 L3 只读（AX/截图/急停锁）" },
-              { scope: "l3_interactive", label: "体检 L3 交互（中文粘贴恢复）" },
-              { scope: "ai", label: "体检 AI 通道（文本+视觉守卫）" },
-              { scope: "all", label: "一键全量体检" },
+              { scope: "l1", layer: "L1" as const, label: "体检 L1（文件/Word/主数据/Diff）" },
+              { scope: "l2", layer: "L2" as const, label: "体检 L2（Playwright/Cookie/反假HTML）" },
+              { scope: "l3_readonly", layer: "L3" as const, label: "体检 L3 只读（AX/截图/急停锁）" },
+              { scope: "l3_interactive", layer: "L3" as const, label: "体检 L3 交互（中文粘贴恢复）" },
+              { scope: "ai", layer: null, label: "体检 AI 通道（文本+视觉守卫）" },
+              { scope: "all", layer: null, label: "一键全量体检" },
             ] as const
           ).map((btn) => (
             <button
@@ -476,15 +477,22 @@ export function FoundationDiagnosticsPanel({
               type="button"
               disabled={runningScope !== null}
               onClick={() => void runDiag(btn.scope)}
-              className={`h-[30px] px-3 rounded-full text-[11.5px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 ${
+              className={`h-[30px] ${btn.layer ? "pl-1.5 pr-3" : "px-3"} rounded-full text-[11.5px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 ${
                 btn.scope === "all"
                   ? "bg-[#1F1C18] text-[#FAF6F0] hover:bg-[#332E28]"
                   : "bg-[#FAF6F0] hover:bg-[#EFECE5] border border-[rgba(31,28,24,0.08)] text-[#3F3A34]"
               }`}
             >
-              {runningScope === btn.scope && (
+              {runningScope === btn.scope ? (
                 <Loader2 size={11} className="animate-spin" />
-              )}
+              ) : btn.layer ? (
+                <SkillLayerBadge
+                  layer={btn.layer}
+                  variant="icon"
+                  size="sm"
+                  className="!w-5 !h-5"
+                />
+              ) : null}
               <span>{btn.label}</span>
             </button>
           ))}
@@ -520,6 +528,14 @@ export function FoundationDiagnosticsPanel({
                 >
                   <div className="flex items-center justify-between gap-2 font-medium">
                     <div className="flex items-center gap-1.5 min-w-0">
+                      {/^L[123]/i.test(c.layer) && (
+                        <SkillLayerBadge
+                          layer={c.layer}
+                          variant="icon"
+                          size="sm"
+                          className="!w-5 !h-5"
+                        />
+                      )}
                       {c.skipped ? (
                         <span className="text-[10px] px-1.5 py-0.2 rounded bg-black/5">
                           跳过

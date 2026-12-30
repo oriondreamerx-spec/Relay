@@ -321,14 +321,14 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem.button {
             button.image = makeStatusBarIcon()
-            button.toolTip = "Dawn 晨光工作台（左键显示/隐藏，右键菜单）"
+            button.toolTip = "Nova · 晨星工作台（左键显示/隐藏，右键菜单）"
             button.target = self
             button.action = #selector(statusItemClicked(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
 
         statusMenu = NSMenu()
-        let toggleItem = NSMenuItem(title: "显示 / 隐藏 Dawn", action: #selector(toggleMainWindow), keyEquivalent: "")
+        let toggleItem = NSMenuItem(title: "显示 / 隐藏 Nova", action: #selector(toggleMainWindow), keyEquivalent: "")
         toggleItem.target = self
         statusMenu.addItem(toggleItem)
 
@@ -355,13 +355,13 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         openLogItem.target = self
         statusMenu.addItem(openLogItem)
 
-        let openFolderItem = NSMenuItem(title: "打开 Dawn 本地数据目录", action: #selector(openDawnDataFolder), keyEquivalent: "")
+        let openFolderItem = NSMenuItem(title: "打开 Nova 本地数据目录", action: #selector(openDawnDataFolder), keyEquivalent: "")
         openFolderItem.target = self
         statusMenu.addItem(openFolderItem)
 
         statusMenu.addItem(.separator())
 
-        let quitItem = NSMenuItem(title: "退出 Dawn", action: #selector(quitApp), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: "退出 Nova", action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
         statusMenu.addItem(quitItem)
     }
@@ -422,14 +422,14 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         let appMenuItem = NSMenuItem()
         mainMenu.addItem(appMenuItem)
         let appMenu = NSMenu(title: RelayConfig.bundleName)
-        appMenu.addItem(withTitle: "关于 Dawn", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(withTitle: "关于 Nova", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "隐藏 Dawn", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: "隐藏 Nova", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         let hideOthers = appMenu.addItem(withTitle: "隐藏其他", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
         hideOthers.keyEquivalentModifierMask = [.command, .option]
         appMenu.addItem(withTitle: "全部显示", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
-        let quitMenuItem = NSMenuItem(title: "退出 Dawn", action: #selector(quitApp), keyEquivalent: "q")
+        let quitMenuItem = NSMenuItem(title: "退出 Nova", action: #selector(quitApp), keyEquivalent: "q")
         quitMenuItem.target = self
         appMenu.addItem(quitMenuItem)
         appMenuItem.submenu = appMenu
@@ -550,7 +550,7 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
                 self.isPushToTalkMode = false
                 self.sendSpeechEvent([
                     "type": "error",
-                    "message": "请在「系统设置 → 隐私与安全性 → 语音识别」中允许 Dawn"
+                    "message": "请在「系统设置 → 隐私与安全性 → 语音识别」中允许 Nova"
                 ])
                 return
             }
@@ -561,7 +561,7 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
                         self.isPushToTalkMode = false
                         self.sendSpeechEvent([
                             "type": "error",
-                            "message": "请在「系统设置 → 隐私与安全性 → 麦克风」中允许 Dawn"
+                            "message": "请在「系统设置 → 隐私与安全性 → 麦克风」中允许 Nova"
                         ])
                         return
                     }
@@ -790,7 +790,7 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             guard let self = self else { return }
             let scheduleNow: () -> Void = {
                 let content = UNMutableNotificationContent()
-                content.title = "Dawn 日程提醒测试"
+                content.title = "Nova 日程提醒测试"
                 content.subtitle = "提前 \(leadMinutes) 分钟提醒已就绪"
                 content.body = "有时间设定的待办将在开始前 \(leadMinutes) 分钟通过 macOS 系统通知提醒你"
                 if sound {
@@ -835,7 +835,7 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
                             "type": "test_result",
                             "ok": false,
                             "status": "denied",
-                            "message": error?.localizedDescription ?? "未获得系统通知权限，请在系统设置中允许 Dawn 发送通知"
+                            "message": error?.localizedDescription ?? "未获得系统通知权限，请在系统设置中允许 Nova 发送通知"
                         ])
                     }
                 }
@@ -844,7 +844,7 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
                     "type": "test_result",
                     "ok": false,
                     "status": "denied",
-                    "message": "系统通知权限已关闭，请前往「系统设置 → 通知 → Dawn」开启"
+                    "message": "系统通知权限已关闭，请前往「系统设置 → 通知 → Nova」开启"
                 ])
             @unknown default:
                 self.sendNotifyEvent([
@@ -1171,7 +1171,7 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         </head>
         <body>
           <div class="card">
-            <h1>暂时无法连接到 Dawn</h1>
+            <h1>暂时无法连接到 Nova</h1>
             <p>\(escaped)</p>
             <button onclick="window.location.href='\(RelayConfig.startURL.absoluteString)'">重新连接</button>
           </div>

@@ -314,7 +314,7 @@ export function PetProvider({
       if (petState.snacks_balance < price) {
         return {
           ok: false,
-          error: `还差 ${price - petState.snacks_balance} 颗晨光零食`,
+          error: `还差 ${price - petState.snacks_balance} 颗晨星零食`,
         };
       }
       return sendPatch("unlock_pet", { pet_id: petId, auto_switch: true });
@@ -349,7 +349,7 @@ export function PetProvider({
       if (petState.snacks_balance < price) {
         return {
           ok: false,
-          error: `还差 ${price - petState.snacks_balance} 颗晨光零食`,
+          error: `还差 ${price - petState.snacks_balance} 颗晨星零食`,
         };
       }
       return sendPatch("unlock_accessory", {

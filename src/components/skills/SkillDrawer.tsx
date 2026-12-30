@@ -27,6 +27,7 @@ import {
   XCircle,
 } from "lucide-react";
 import type { LocalBridgeState } from "@/hooks/useLocalBridge";
+import { SkillLayerBadge } from "@/components/skills/SkillLayerBadge";
 import type {
   AuthorizedSkill,
   CaptchaPromptState,
@@ -887,14 +888,14 @@ export function SkillDrawer({
                           ? "已检测到本地技能引擎，尚未通过令牌握手"
                           : bridge.isNativeInjected
                             ? "Mac 桌面端已就绪，正在等待本地引擎响应"
-                            : "当前在纯网页模式，请打开 Mac 版 Dawn 桌面端"}
+                            : "当前在纯网页模式，请打开 Mac 版 Nova 桌面端"}
                       </h3>
                       <p className="text-[12.5px] leading-relaxed text-[#635B52]">
                         {bridge.connected && !bridge.authValid
                           ? "本地引擎正在 127.0.0.1:8765 运行，但缺少匹配的桥接令牌。请在 Mac 桌面端打开，或在本地开发设置中填入 DAWN_BRIDGE_TOKEN。"
                           : bridge.isNativeInjected
-                            ? "本地引擎（127.0.0.1:8765）可能仍在启动或暂未响应。请点击下方「重新检测」，或在菜单栏 Dawn 图标中点击「重启本地技能引擎 / 查看引擎日志」。"
-                            : "Dawn 本地技能运行时由 Mac 桌面端托管，提供 L1 本地文件、L2 持久化浏览器与 L3 原生桌面操控能力；凭证与 Cookie 仅存本机。"}
+                            ? "本地引擎（127.0.0.1:8765）可能仍在启动或暂未响应。请点击下方「重新检测」，或在菜单栏 Nova 图标中点击「重启本地技能引擎 / 查看引擎日志」。"
+                            : "Nova 本地技能运行时由 Mac 桌面端托管，提供 L1 本地文件、L2 持久化浏览器与 L3 原生桌面操控能力；凭证与 Cookie 仅存本机。"}
                       </p>
                     </div>
                   </div>
@@ -1102,8 +1103,10 @@ export function SkillDrawer({
               ) : !activeSkill ? (
                 /* Clean Empty State (Zero Pre-baked Business Skills) */
                 <div className="rounded-[18px] bg-white border border-[rgba(31,28,24,0.07)] p-6 text-center space-y-4 shadow-2xs">
-                  <div className="w-11 h-11 rounded-2xl bg-[#EEF3EF] text-[#526556] mx-auto flex items-center justify-center">
-                    <ShieldCheck size={22} strokeWidth={1.6} />
+                  <div className="flex items-center justify-center gap-3">
+                    <SkillLayerBadge layer="L1" variant="icon" size="md" />
+                    <SkillLayerBadge layer="L2" variant="icon" size="md" />
+                    <SkillLayerBadge layer="L3" variant="icon" size="md" />
                   </div>
                   <div className="space-y-1">
                     <h3 className="font-serif-journal text-[17px] font-semibold text-[#1F1C18]">
@@ -1152,15 +1155,17 @@ export function SkillDrawer({
                               setSelectedSkillId(sk.id);
                               setPhase("idle");
                             }}
-                            className={`h-[30px] px-3 rounded-full text-[12px] font-medium inline-flex items-center gap-1.5 border transition-all cursor-pointer ${
+                            className={`h-[30px] pl-1.5 pr-3 rounded-full text-[12px] font-medium inline-flex items-center gap-1.5 border transition-all cursor-pointer ${
                               selected
                                 ? "bg-[#1F1C18] text-[#FAF6F0] border-[#1F1C18]"
                                 : "bg-white text-[#4E4A45] border-[rgba(31,28,24,0.08)] hover:border-[#1F1C18]/30"
                             }`}
                           >
-                            <span
-                              className="w-2 h-2 rounded-full shrink-0"
-                              style={{ backgroundColor: sk.dewdrop_color }}
+                            <SkillLayerBadge
+                              layer={sk.required_layers[0] || "L1"}
+                              variant="icon"
+                              size="sm"
+                              className="!w-5 !h-5"
                             />
                             <span>{sk.name}</span>
                           </button>
@@ -1171,29 +1176,37 @@ export function SkillDrawer({
 
                   {/* Active Skill Summary Header Card */}
                   <div className="rounded-[18px] bg-white border border-[rgba(31,28,24,0.07)] p-4 space-y-2 shadow-2xs">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <h3 className="text-[14.5px] font-semibold text-[#1F1C18]">
-                            {activeSkill.name}
-                          </h3>
-                          <span className="text-[10.5px] px-2 py-0.5 rounded-full bg-[#FAF6F0] border border-[rgba(31,28,24,0.07)] text-[#635B52]">
-                            {modeBadge(activeSkill.execution_mode)}
-                          </span>
-                          {activeSkill.required_layers.map((layer) => (
-                            <span
-                              key={layer}
-                              className="text-[10.5px] px-1.5 py-0.5 rounded bg-[#EEF3EF] text-[#3F5343] font-mono"
-                            >
-                              {layer}
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="flex items-start gap-3 min-w-0">
+                        <SkillLayerBadge
+                          layer={activeSkill.required_layers[0] || "L1"}
+                          variant="icon"
+                          size="md"
+                          className="mt-0.5"
+                        />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <h3 className="text-[14.5px] font-semibold text-[#1F1C18]">
+                              {activeSkill.name}
+                            </h3>
+                            <span className="text-[10.5px] px-2 py-0.5 rounded-full bg-[#FAF6F0] border border-[rgba(31,28,24,0.07)] text-[#635B52]">
+                              {modeBadge(activeSkill.execution_mode)}
                             </span>
-                          ))}
+                            {activeSkill.required_layers.map((layer) => (
+                              <SkillLayerBadge
+                                key={layer}
+                                layer={layer}
+                                variant="pill"
+                                size="sm"
+                              />
+                            ))}
+                          </div>
+                          {activeSkill.short_desc && (
+                            <p className="text-[12px] text-[#635B52] mt-1">
+                              {activeSkill.short_desc}
+                            </p>
+                          )}
                         </div>
-                        {activeSkill.short_desc && (
-                          <p className="text-[12px] text-[#635B52] mt-1">
-                            {activeSkill.short_desc}
-                          </p>
-                        )}
                       </div>
                       {activeSkill.source === "installed" && phase === "idle" && (
                         <button

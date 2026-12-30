@@ -123,7 +123,7 @@ export function ReviewModal({
             <div className="px-6 py-4 border-b border-[rgba(31,28,24,0.06)] flex items-center justify-between shrink-0">
               <div>
                 <h3 className="font-serif-journal text-[17px] font-semibold text-[#1F1C18]">
-                  Dawn 周报沉淀 · Weekly Review
+                  Nova 周报沉淀 · Weekly Review
                 </h3>
                 <p className="text-[12px] text-[#9A9084] mt-0.5 tabular">
                   Gemini Neon · {startDate} 至 {endDate} · 严格剔除已取消项

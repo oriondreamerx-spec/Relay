@@ -150,7 +150,7 @@ export function ReminderSettingsModal({
                       <div className="text-[11.5px] text-[#635B52] mt-0.5">
                         {settings.enabled
                           ? isNativeApp
-                            ? `Dawn 常驻菜单栏即可准时提醒 · 当前已排程 ${syncedCount} 条`
+                            ? `Nova 常驻菜单栏即可准时提醒 · 当前已排程 ${syncedCount} 条`
                             : `页面保持开启时将自动提醒 · 待提醒 ${upcomingReminders.length} 条`
                           : "提醒总开关当前已暂停"}
                       </div>
@@ -167,7 +167,7 @@ export function ReminderSettingsModal({
                     </div>
                     <div className="text-[11.5px] text-[#635B52] mt-0.5">
                       {isNativeApp
-                        ? "请前往「系统设置 → 通知 → Dawn」打开允许通知"
+                        ? "请前往「系统设置 → 通知 → Nova」打开允许通知"
                         : "请在浏览器地址栏左侧权限设置中允许本站发送通知"}
                     </div>
                   </div>
@@ -184,7 +184,7 @@ export function ReminderSettingsModal({
                 </div>
               ) : permissionStatus === "unsupported" ? (
                 <div className="rounded-[16px] bg-[#F5F2EC] border border-[rgba(31,28,24,0.07)] px-4 py-3 text-[12px] text-[#635B52]">
-                  当前浏览器环境不支持系统通知，建议在 macOS 桌面端 Dawn.app 中使用原生提醒。
+                  当前浏览器环境不支持系统通知，建议在 macOS 桌面端 Nova 应用中使用原生提醒。
                 </div>
               ) : (
                 <div className="rounded-[16px] bg-[#FAF6F0] border border-[rgba(31,28,24,0.08)] px-4 py-3 flex items-center justify-between gap-3">

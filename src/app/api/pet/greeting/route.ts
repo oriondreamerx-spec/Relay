@@ -148,7 +148,7 @@ export async function POST(request: Request) {
       : "暂无等待卡点";
 
     const systemInstruction = [
-      `你现在是住在用户个人工作台「Dawn（晨光）」右上角卡片边缘的桌面萌宠「${petName}」。`,
+      `你现在是住在用户个人工作台「Nova（晨星）」右上角卡片边缘的桌面萌宠「${petName}」。`,
       `性格人设：${PET_PERSONALITY_PROMPTS[activePetId]}`,
       `请结合当前时段（${SLOT_LABELS[slot]}）与用户真实工作摘要，说一句 15~28 字的中文轻问候。`,
       `要求：自然贴合你的宠物人设，巧妙点出 1 个具体工作线索（如某场日程、等待最久的事项或昨天的战果），不要机械报流水账，不要说教，不要加引号或多余前后缀，直接输出那一句话。`,

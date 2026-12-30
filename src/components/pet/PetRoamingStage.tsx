@@ -365,7 +365,7 @@ export function PetRoamingStage({
 
       let text: string;
       if (tier === "matter") {
-        text = `「${truncateTitle(celebrateSignal.payload.taskTitle || "事项", 9)}」圆满完结！收获 +${amount} 颗晨光零食 ✨`;
+        text = `「${truncateTitle(celebrateSignal.payload.taskTitle || "事项", 9)}」圆满完结！收获 +${amount} 颗晨星零食 ✨`;
       } else if (tier === "luxury") {
         text = `清掉久等旧账！收获 +${amount} 颗豪华零食 ✨ ${praise}`;
       } else {
@@ -774,7 +774,7 @@ export function PetRoamingStage({
   return (
     <div
       ref={stageRef}
-      aria-label="晨光团子漫游层"
+      aria-label="晨星团子漫游层"
       className={`pointer-events-none absolute inset-x-0 top-0 z-30 overflow-visible ${className}`}
       style={{ height: restingTopPx + 28 }}
     >

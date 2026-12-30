@@ -198,9 +198,9 @@ export function PetNestPopover({
     const res = await unlockPet(petId);
     setBusyAction(null);
     if (!res.ok) {
-      showFeedback(res.error || "晨光零食还不够哦");
+      showFeedback(res.error || "晨星零食还不够哦");
     } else {
-      showFeedback(`欢迎「${def.defaultName}」入住晨光小窝！`);
+      showFeedback(`欢迎「${def.defaultName}」入住晨星小窝！`);
     }
   }
 
@@ -399,7 +399,7 @@ export function PetNestPopover({
                 <span>并肩第 {petState.companion_days} 天</span>
                 <span className="text-[#D5C9BA]">·</span>
                 <span className="text-[#D46A43] font-medium">
-                  ✦ 余额 {petState.snacks_balance} 颗零食
+                  ✦ 余额 {petState.snacks_balance} 颗晨星零食
                 </span>
               </div>
             </div>
@@ -667,8 +667,9 @@ export function PetNestPopover({
           {/* Top action bar */}
           <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#EFE6DC] shrink-0">
             <div className="min-w-0">
-              <div className="text-[12px] font-semibold text-[#3A322C]">
-                {weekTitle}
+              <div className="text-[12px] font-semibold text-[#3A322C] flex items-center gap-1">
+                <span className="text-[#E5A24B]">✦</span>
+                <span>{weekTitle}</span>
               </div>
               <div className="text-[10.5px] text-[#9A9084]">
                 每周一篇 · 团子第一人称手账
@@ -713,7 +714,7 @@ export function PetNestPopover({
                   {activePetName} 正在回忆这一周陪你的点滴…
                 </p>
                 <p className="text-[11px] text-[#9A9084]">
-                  即将写成一篇专属的晨光小日记
+                  即将写成一篇专属的晨星小日记
                 </p>
               </div>
             ) : diaries.length === 0 ? (

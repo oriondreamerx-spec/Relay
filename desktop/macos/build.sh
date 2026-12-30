@@ -7,15 +7,17 @@ BUILD_DIR="$SCRIPT_DIR/build"
 APP_NAME="Dawn.app"
 APP_BUNDLE="$BUILD_DIR/$APP_NAME"
 INSTALL_PATH="/Applications/$APP_NAME"
-ICONSET_DIR="$BUILD_DIR/Dawn.iconset"
-LOGO_SRC="$PROJECT_ROOT/public/icons/dawn-logo-luminous.png"
+ICNS_SRC="$SCRIPT_DIR/icons/NovaAppIcon-dark.icns"
 
 mkdir -p "$BUILD_DIR"
-rm -rf "$APP_BUNDLE" "$ICONSET_DIR"
+rm -rf "$APP_BUNDLE"
 
-echo "1/4 Generating Dawn app icon..."
-swift "$SCRIPT_DIR/generate_icon.swift" "$ICONSET_DIR" "$LOGO_SRC"
-iconutil -c icns "$ICONSET_DIR" -o "$BUILD_DIR/AppIcon.icns"
+echo "1/4 Preparing Nova app icon (dark obsidian .icns)..."
+if [[ ! -f "$ICNS_SRC" ]]; then
+  echo "Error: Missing $ICNS_SRC" >&2
+  exit 1
+fi
+cp "$ICNS_SRC" "$BUILD_DIR/AppIcon.icns"
 
 echo "2/4 Compiling native macOS binary (Swift + WebKit)..."
 mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"

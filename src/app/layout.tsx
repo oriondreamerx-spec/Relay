@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Dawn · 晨光个人工作台",
+  title: "Nova · 晨星个人工作台",
   description: "Personal AI Workspace",
   manifest: "/manifest.json",
   icons: {
@@ -18,7 +18,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "Dawn",
+    title: "Nova",
   },
 };
 

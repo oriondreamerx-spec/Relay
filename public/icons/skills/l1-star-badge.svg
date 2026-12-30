@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="crest-L1" x1="16" y1="16" x2="112" y2="112" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E5A24B"/>
+      <stop offset="100%" stop-color="#F27A66"/>
+    </linearGradient>
+    <radialGradient id="core-L1" cx="38%" cy="32%" r="68%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.96"/>
+      <stop offset="65%" stop-color="#FFF3E4" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#F27A66" stop-opacity="0.28"/>
+    </radialGradient>
+  </defs>
+  <!-- Outer 12-point geometric prism star facets (3 rotated squares) -->
+  <g transform="translate(64 64)">
+    <rect x="-41" y="-41" width="82" height="82" rx="4" fill="url(#crest-L1)" fill-opacity="0.16" stroke="url(#crest-L1)" stroke-width="2.2" transform="rotate(0)"/>
+    <rect x="-41" y="-41" width="82" height="82" rx="4" fill="url(#crest-L1)" fill-opacity="0.16" stroke="url(#crest-L1)" stroke-width="2.2" transform="rotate(30)"/>
+    <rect x="-41" y="-41" width="82" height="82" rx="4" fill="url(#crest-L1)" fill-opacity="0.16" stroke="url(#crest-L1)" stroke-width="2.2" transform="rotate(60)"/>
+  </g>
+  <!-- Translucent crystalline medallion -->
+  <circle cx="64" cy="64" r="39" fill="url(#core-L1)" stroke="url(#crest-L1)" stroke-width="2.4"/>
+  <circle cx="64" cy="64" r="35" stroke="#FFFFFF" stroke-opacity="0.72" stroke-width="1.4"/>
+  <!-- Inner capability glyph -->
+  <g stroke="#C86442" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M51 39 H69 L77 47 V69 C77 71.2 75.2 73 73 73 H51 C48.8 73 47 71.2 47 69 V43 C47 40.8 48.8 39 51 39 Z"/>
+    <path d="M68 39 V48 H77"/>
+    <line x1="54" y1="54" x2="70" y2="54"/>
+    <line x1="54" y1="60.5" x2="70" y2="60.5"/>
+    <line x1="54" y1="67" x2="64" y2="67"/>
+  </g>
+  <!-- Crisp layer code -->
+  <text x="64" y="92" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="16" font-weight="700" letter-spacing="0.04em" fill="#C86442">L1</text>
+</svg>

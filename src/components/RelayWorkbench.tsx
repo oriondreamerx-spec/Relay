@@ -777,7 +777,7 @@ export function RelayWorkbench() {
     if (status !== "authorized") {
       const msg =
         status === "unsupported"
-          ? "当前浏览器不支持系统通知，建议在 macOS Dawn.app 中使用"
+          ? "当前浏览器不支持系统通知，建议在 macOS Nova 桌面端中使用"
           : "浏览器通知权限未开启，请先允许本站通知";
       setReminderTestFeedback({ ok: false, message: msg });
       notify(msg);
@@ -785,7 +785,7 @@ export function RelayWorkbench() {
     }
 
     const ok = fireBrowserNotification(
-      "Dawn 日程提醒测试",
+      "Nova 日程提醒测试",
       `提前 ${reminderSettings.leadMinutes} 分钟提醒已就绪`
     );
     const msg = ok
@@ -977,7 +977,7 @@ export function RelayWorkbench() {
                 onClick={() => setActiveView("overview")}
                 className="flex items-center shrink-0 group cursor-pointer transition-transform hover:scale-[1.01]"
               >
-                <DawnLogo variant="lockup" size={26} subtitle="晨光" />
+                <DawnLogo variant="lockup" size={26} subtitle="晨星" />
               </button>
 
               <nav className="flex items-center p-1 rounded-full bg-white/80 border border-[rgba(31,28,24,0.06)] shadow-2xs">
@@ -1132,7 +1132,7 @@ export function RelayWorkbench() {
           {loading ? (
             <div className="py-28 flex flex-col items-center justify-center gap-3 text-[13.5px] text-[#9A9084]">
               <span className="gemini-orb !w-5 !h-5" />
-              <span>正在展开晨光手账…</span>
+              <span>正在展开晨星手账…</span>
             </div>
           ) : loadError ? (
             <div className="pebble-card p-10 max-w-md mx-auto mt-16 text-center space-y-4">

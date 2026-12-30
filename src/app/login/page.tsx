@@ -54,7 +54,7 @@ export default function LoginPage() {
           <DawnLogo variant="mark" size={44} />
           <div>
             <h1 className="font-serif-journal text-[24px] font-semibold tracking-[-0.02em] text-[#1F1C18] leading-none">
-              Dawn 晨光
+              Nova · 晨星
             </h1>
             <p className="text-[11.5px] tracking-[0.06em] uppercase text-[#9A9084] mt-1.5">
               Personal AI Workspace
@@ -111,7 +111,7 @@ export default function LoginPage() {
             disabled={loading || !email.trim() || !password}
             className="w-full h-[44px] mt-1 rounded-full bg-[#1F1C18] hover:bg-[#332E28] text-[#FAF6F0] text-[13.5px] font-medium flex items-center justify-center gap-1.5 transition-all disabled:opacity-45 cursor-pointer shadow-sm"
           >
-            <span>{loading ? "正在进入晨光工作台..." : "登录 Dawn 工作台"}</span>
+            <span>{loading ? "正在进入晨星工作台..." : "登录 Nova 工作台"}</span>
             {!loading && <ArrowRight size={14} strokeWidth={1.6} />}
           </button>
         </form>

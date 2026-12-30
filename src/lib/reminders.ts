@@ -364,7 +364,7 @@ export function computeUpcomingReminders(params: {
       subtitle: `${dueDayLabel} ${dueTimeHM} 开始${
         matterTitle ? ` · ${matterTitle}` : ""
       }`,
-      body: noteSnippet || "点击打开 Dawn 查看日程详情",
+      body: noteSnippet || "点击打开 Nova 查看日程详情",
     });
   }
 

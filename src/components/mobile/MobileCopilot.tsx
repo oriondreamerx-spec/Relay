@@ -414,7 +414,7 @@ export function MobileCopilot({
                         )}
                       </div>
                       <span className="tabular text-[10px] text-[#9A9084] mt-1">
-                        Dawn · {formatTimeHM(ev.created_at, timezone)}
+                        Nova · {formatTimeHM(ev.created_at, timezone)}
                       </span>
                     </div>
                   </div>
