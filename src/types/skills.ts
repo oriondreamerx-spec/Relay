@@ -416,6 +416,8 @@ export type SkillWsEvent =
       diffs?: DiffItem[];
       items: SkillFileItem[];
       error?: string | null;
+      needs_reflection?: boolean;
+      trace_stats?: Record<string, unknown>;
     }
   | {
       type: "emergency_stopped";
@@ -427,3 +429,53 @@ export type SkillWsEvent =
       type: "run_snapshot";
       snapshot: SkillRunSnapshot;
     };
+
+export interface SkillMemoryEntry {
+  id: string;
+  category: "playbook_win" | "known_pitfall" | "site_quirk" | "selector_hint";
+  symptom: string;
+  root_cause: string;
+  action_hint: string;
+  confidence: number;
+  hit_count: number;
+  fail_count: number;
+  status: "active" | "stale" | "archived";
+  source: "runtime_oav" | "ai_diagnosis" | "reflection" | "manual" | "imported";
+  created_at: string;
+  last_verified_at: string;
+  last_run_id: string;
+}
+
+export interface SkillMemoryResponse {
+  ok: boolean;
+  skill_id: string;
+  updated_at: string;
+  active_count: number;
+  entries: SkillMemoryEntry[];
+}
+
+export interface SkillReflectionReport {
+  run_id: string;
+  skill_id: string;
+  created_at: string;
+  skipped: boolean;
+  skip_reason: string;
+  summary: string;
+  lessons_recorded: SkillMemoryEntry[];
+  proposal_status: "none" | "pending" | "applied" | "dismissed" | "blocked_by_guard";
+  proposal_title: string;
+  proposal_rationale: string;
+  proposal_diff: string;
+  guard_warning: string;
+  applied_revision_id: string;
+}
+
+export interface SkillRevisionItem {
+  revision_id: string;
+  skill_id: string;
+  created_at: string;
+  reason: string;
+  source_run_id: string;
+  size_bytes: number;
+  line_count: number;
+}

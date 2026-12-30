@@ -544,6 +544,8 @@ class RunContext:
                 "diffs": [d.model_dump() for d in self.snapshot.diffs],
                 "items": [i.model_dump() for i in self.snapshot.items],
                 "error": self.snapshot.error,
+                "needs_reflection": self.trace.needs_reflection,
+                "trace_stats": self.trace.stats(),
             }
         )
 

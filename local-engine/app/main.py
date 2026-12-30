@@ -33,6 +33,14 @@ from app.config import (
 from app.diagnostics import run_diagnostics
 from app.importer import commit_skill_import, preview_skill_import
 from app.memory_store import list_skill_traces, memory_store, read_skill_trace
+from app.reflector import (
+    apply_reflection_proposal,
+    dismiss_reflection_proposal,
+    list_reflection_reports,
+    list_skill_revisions,
+    reflect_on_run,
+    rollback_skill_revision,
+)
 from app.models import (
     AIConfigUpdateRequest,
     AITestRequest,
@@ -311,6 +319,92 @@ async def get_skill_trace_detail(skill_id: str, run_id: str) -> dict[str, Any]:
         "run_id": run_id,
         "events": events,
     }
+
+
+@app.post("/api/skills/{skill_id}/reflect")
+async def trigger_skill_reflection(skill_id: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
+    loaded = get_loaded_skill(skill_id)
+    if loaded is None or not loaded.skill_dir.exists():
+        raise HTTPException(status_code=404, detail=f"未找到本地技能：{skill_id}")
+    payload = body or {}
+    run_id = payload.get("run_id")
+    force = bool(payload.get("force", False))
+    try:
+        report = await reflect_on_run(
+            loaded.skill_id,
+            loaded.skill_dir,
+            run_id=str(run_id) if run_id else None,
+            force=force,
+        )
+        return {
+            "ok": True,
+            "report": report.model_dump(exclude={"proposed_full_markdown"}),
+        }
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/skills/{skill_id}/reflections")
+async def get_skill_reflections(skill_id: str, limit: int = 15) -> dict[str, Any]:
+    loaded = get_loaded_skill(skill_id)
+    if loaded is None:
+        raise HTTPException(status_code=404, detail=f"未找到本地技能：{skill_id}")
+    return {
+        "ok": True,
+        "skill_id": loaded.skill_id,
+        "reflections": list_reflection_reports(loaded.skill_id, limit=max(1, min(limit, 30))),
+    }
+
+
+@app.post("/api/skills/{skill_id}/reflections/{run_id}/apply")
+async def post_apply_reflection(skill_id: str, run_id: str) -> dict[str, Any]:
+    loaded = get_loaded_skill(skill_id)
+    if loaded is None or not loaded.skill_dir.exists():
+        raise HTTPException(status_code=404, detail=f"未找到本地技能：{skill_id}")
+    try:
+        return apply_reflection_proposal(loaded.skill_id, loaded.skill_dir, run_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/skills/{skill_id}/reflections/{run_id}/dismiss")
+async def post_dismiss_reflection(skill_id: str, run_id: str) -> dict[str, Any]:
+    loaded = get_loaded_skill(skill_id)
+    if loaded is None:
+        raise HTTPException(status_code=404, detail=f"未找到本地技能：{skill_id}")
+    try:
+        return dismiss_reflection_proposal(loaded.skill_id, run_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/api/skills/{skill_id}/revisions")
+async def get_skill_revisions(skill_id: str, limit: int = 20) -> dict[str, Any]:
+    loaded = get_loaded_skill(skill_id)
+    if loaded is None:
+        raise HTTPException(status_code=404, detail=f"未找到本地技能：{skill_id}")
+    return {
+        "ok": True,
+        "skill_id": loaded.skill_id,
+        "revisions": list_skill_revisions(loaded.skill_id, limit=max(1, min(limit, 30))),
+    }
+
+
+@app.post("/api/skills/{skill_id}/revisions/{revision_id}/rollback")
+async def post_rollback_revision(skill_id: str, revision_id: str) -> dict[str, Any]:
+    loaded = get_loaded_skill(skill_id)
+    if loaded is None or not loaded.skill_dir.exists():
+        raise HTTPException(status_code=404, detail=f"未找到本地技能：{skill_id}")
+    try:
+        return rollback_skill_revision(loaded.skill_id, loaded.skill_dir, revision_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 # --- Zero-Code Skill Package Upload & Auto-Adaptation ---

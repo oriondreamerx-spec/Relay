@@ -51,6 +51,10 @@ import type {
 } from "@/types/skills";
 import { FoundationDiagnosticsPanel } from "./FoundationDiagnosticsPanel";
 import { SchemaFormRenderer } from "./SchemaFormRenderer";
+import {
+  PostRunReflectionCard,
+  SkillEvolutionInlinePanel,
+} from "./SkillEvolutionPanel";
 
 interface SkillDrawerProps {
   open: boolean;
@@ -95,7 +99,7 @@ export function SkillDrawer({
   );
   const [selectedSkillId, setSelectedSkillId] = useState<string>("");
   const [expandedSkillId, setExpandedSkillId] = useState<string | null>(null);
-  const [cardPanel, setCardPanel] = useState<"params" | "config">("params");
+  const [cardPanel, setCardPanel] = useState<"params" | "config" | "evolution">("params");
 
   // Generic schema-driven config state
   const [configLoading, setConfigLoading] = useState(false);
@@ -148,6 +152,7 @@ export function SkillDrawer({
   const [paused, setPaused] = useState(false);
   const [togglingPause, setTogglingPause] = useState(false);
   const [exportingSkillId, setExportingSkillId] = useState<string | null>(null);
+  const [lastRunNeedsReflection, setLastRunNeedsReflection] = useState(false);
   const [liveWatch, setLiveWatch] = useState(true);
   const [forceHeaded, setForceHeaded] = useState(true);
   const [livePreview, setLivePreview] = useState<{
@@ -418,6 +423,7 @@ export function SkillDrawer({
           setItems(evt.items);
         }
         setRunError(evt.error || null);
+        setLastRunNeedsReflection(Boolean(evt.needs_reflection));
         setSteps((prev) =>
           prev.map((st) =>
             st.status === "running"
@@ -654,6 +660,7 @@ export function SkillDrawer({
       }
       runIdRef.current = res.data.run_id;
       setRunId(res.data.run_id);
+      setLastRunNeedsReflection(false);
       setRunStatus("running");
       setPhase("running");
     } finally {
@@ -1323,7 +1330,7 @@ export function SkillDrawer({
                     const hasLocalConfig = sk.local_config_schema.length > 0;
                     const paramCount = sk.run_params_schema.length;
 
-                    const openCardPanel = (panel: "params" | "config") => {
+                    const openCardPanel = (panel: "params" | "config" | "evolution") => {
                       if (isExpanded && cardPanel === panel) {
                         setExpandedSkillId(null);
                         return;
@@ -1434,9 +1441,22 @@ export function SkillDrawer({
                               </button>
                               <button
                                 type="button"
+                                onClick={() => openCardPanel("evolution")}
+                                title="查看该技能的持久记忆、AI 复盘提案与 SKILL.md 历史版本回滚"
+                                className={`h-[28px] px-2.5 rounded-full text-[11.5px] font-medium inline-flex items-center gap-1.5 border transition-colors cursor-pointer ${
+                                  isExpanded && cardPanel === "evolution"
+                                    ? "bg-[#1F1C18] text-[#FAF6F0] border-[#1F1C18]"
+                                    : "bg-[#FAF6F0] text-[#4E4A45] border-[rgba(31,28,24,0.08)] hover:bg-[#F2ECE2]"
+                                }`}
+                              >
+                                <Sparkles size={11.5} />
+                                <span>记忆与进化</span>
+                              </button>
+                              <button
+                                type="button"
                                 disabled={exportingSkillId === sk.id}
                                 onClick={() => void handleExportSkill(sk)}
-                                title="导出当前最新版本的技能 .zip 压缩包（不含本机账号密码）"
+                                title="导出当前最新版本的技能 .zip 压缩包（含脱敏记忆，不含本机账号密码）"
                                 className="h-[28px] px-2.5 rounded-full text-[11.5px] font-medium inline-flex items-center gap-1.5 border bg-[#FAF6F0] text-[#4E4A45] border-[rgba(31,28,24,0.08)] hover:bg-[#F2ECE2] transition-colors cursor-pointer disabled:opacity-50"
                               >
                                 {exportingSkillId === sk.id ? (
@@ -1536,6 +1556,12 @@ export function SkillDrawer({
                                   </div>
                                 </>
                               )
+                            ) : cardPanel === "evolution" ? (
+                              <SkillEvolutionInlinePanel
+                                skillId={sk.id}
+                                bridge={bridge}
+                                onNotify={onNotify}
+                              />
                             ) : (
                               <>
                                 {sk.run_params_schema.length > 0 ? (
@@ -2157,6 +2183,17 @@ export function SkillDrawer({
                             </div>
                           ))}
                         </div>
+                      )}
+
+                      {/* Post-run Reflection & Skill Evolution */}
+                      {phase === "completed" && activeSkill && (
+                        <PostRunReflectionCard
+                          skillId={activeSkill.id}
+                          runId={runId}
+                          needsReflection={lastRunNeedsReflection}
+                          bridge={bridge}
+                          onNotify={onNotify}
+                        />
                       )}
 
                       {/* Post-run Actions */}
