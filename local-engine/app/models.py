@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class HealthResponse(BaseModel):
@@ -112,6 +112,10 @@ class CaptchaSubmitRequest(BaseModel):
     code: str | None = None
 
 
+class WatchToggleRequest(BaseModel):
+    enabled: bool = True
+
+
 class DisambiguateOption(BaseModel):
     label: str
     value: str
@@ -216,6 +220,13 @@ class SkillResult(BaseModel):
     diffs: list[DiffItem] = Field(default_factory=list)
     error: str | None = None
 
+    @field_validator("status", mode="before")
+    @classmethod
+    def _normalize_status(cls, value: Any) -> Any:
+        if isinstance(value, str) and value.strip().lower() == "error":
+            return "failed"
+        return value
+
 
 class RunSnapshot(BaseModel):
     run_id: str
@@ -245,6 +256,12 @@ class RunSnapshot(BaseModel):
     pending_review: PendingReview | None = None
     manual_takeover_active: bool = False
     manual_takeover_message: str = ""
+    paused: bool = False
+    live_watch_enabled: bool = True
+    live_preview_base64: str | None = None
+    live_preview_url: str = ""
+    live_preview_title: str = ""
+    live_preview_updated_at: str | None = None
     error: str | None = None
 
 

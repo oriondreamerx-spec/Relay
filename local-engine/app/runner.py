@@ -7,7 +7,7 @@ import datetime
 import uuid
 from collections import OrderedDict
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import WebSocket
 
@@ -58,6 +58,10 @@ class RunContext:
         self._manager = manager
         self.abort_event = asyncio.Event()
         self.emergency_stopped = False
+        self._pause_event = asyncio.Event()
+        self._pause_event.set()
+        self.live_watch_enabled: bool = bool(params.get("_live_watch", True))
+        self.force_headed: bool = bool(params.get("_force_headed", False))
 
         self._captcha_future: asyncio.Future[dict[str, Any]] | None = None
         self._manual_future: asyncio.Future[dict[str, Any]] | None = None
@@ -71,6 +75,7 @@ class RunContext:
             status="running",
             started_at=_utc_now_iso(),
             params=params,
+            live_watch_enabled=self.live_watch_enabled,
         )
 
     def check_aborted(self) -> None:
@@ -80,13 +85,86 @@ class RunContext:
                 emergency_stop=self.emergency_stopped,
             )
 
+    async def wait_if_paused(self) -> None:
+        self.check_aborted()
+        if self._pause_event.is_set():
+            return
+        resume_task = asyncio.create_task(self._pause_event.wait())
+        abort_task = asyncio.create_task(self.abort_event.wait())
+        try:
+            _, pending = await asyncio.wait(
+                {resume_task, abort_task},
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            for p in pending:
+                p.cancel()
+            self.check_aborted()
+        finally:
+            for t in (resume_task, abort_task):
+                if not t.done():
+                    t.cancel()
+
+    async def set_paused(self, paused: bool) -> None:
+        if paused:
+            self._pause_event.clear()
+        else:
+            self._pause_event.set()
+        self.snapshot.paused = paused
+        await self._manager.broadcast(
+            {
+                "type": "run_paused",
+                "run_id": self.run_id,
+                "paused": paused,
+            }
+        )
+
+    async def set_live_watch(self, enabled: bool) -> None:
+        self.live_watch_enabled = enabled
+        self.snapshot.live_watch_enabled = enabled
+        if not enabled:
+            self.snapshot.live_preview_base64 = None
+        await self._manager.broadcast(
+            {
+                "type": "live_watch_changed",
+                "run_id": self.run_id,
+                "enabled": enabled,
+            }
+        )
+
+    async def emit_live_preview(
+        self,
+        image_base64: str,
+        *,
+        url: str = "",
+        title: str = "",
+    ) -> None:
+        if not self.live_watch_enabled:
+            return
+        ts = _utc_now_iso()
+        self.snapshot.live_preview_base64 = image_base64
+        self.snapshot.live_preview_url = url
+        self.snapshot.live_preview_title = title
+        self.snapshot.live_preview_updated_at = ts
+        await self._manager.broadcast(
+            {
+                "type": "live_preview",
+                "run_id": self.run_id,
+                "image_base64": image_base64,
+                "url": url,
+                "title": title,
+                "updated_at": ts,
+            }
+        )
+
     async def interruptible_sleep(self, seconds: float) -> None:
+        await self.wait_if_paused()
         if seconds <= 0:
             return
         try:
             await asyncio.wait_for(self.abort_event.wait(), timeout=seconds)
             self.check_aborted()
         except asyncio.TimeoutError:
+            await self.wait_if_paused()
             return
 
     async def emit_started(self) -> None:
@@ -109,6 +187,7 @@ class RunContext:
         progress: dict[str, int] | None = None,
         detail: str | None = None,
     ) -> None:
+        await self.wait_if_paused()
         step = StepState(
             step_id=step_id,
             label=label,
@@ -287,6 +366,9 @@ class RunContext:
             blocked_reasons=blocked,
         )
         self.snapshot.status = "awaiting_review"
+        self.snapshot.pending_captcha = None
+        self.snapshot.manual_takeover_active = False
+        self.snapshot.manual_takeover_message = ""
         self.snapshot.assertions = assertions
         self.snapshot.preview_blocks = preview_blocks
         self.snapshot.diffs = diffs
@@ -317,6 +399,9 @@ class RunContext:
             if self._manual_future and not self._manual_future.done():
                 self._manual_future.set_result(payload)
                 return True
+            if self._captcha_future and not self._captcha_future.done():
+                self._captcha_future.set_result(payload)
+                return True
             return False
         if self._captcha_future and not self._captcha_future.done():
             self._captcha_future.set_result(payload)
@@ -343,6 +428,8 @@ class RunContext:
         if emergency_stop:
             self.emergency_stopped = True
         self.abort_event.set()
+        self._pause_event.set()
+        self.snapshot.paused = False
         for fut in (
             self._captcha_future,
             self._manual_future,
@@ -365,6 +452,12 @@ class RunContext:
     async def emit_completed(self, result: SkillResult) -> None:
         self.snapshot.status = result.status
         self.snapshot.completed_at = _utc_now_iso()
+        settled_step_status: Literal["done", "warning"] = (
+            "done" if result.status == "success" else "warning"
+        )
+        for step in self.snapshot.steps:
+            if step.status == "running":
+                step.status = settled_step_status
         if result.output_dir:
             self.snapshot.output_dir = result.output_dir
         self.snapshot.summary = result.summary

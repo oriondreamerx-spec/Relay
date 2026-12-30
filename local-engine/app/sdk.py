@@ -76,7 +76,6 @@ class SkillUIBridge:
         step_id: str,
         label: str,
         status: str = "running",
-        *,
         progress: dict[str, int] | None = None,
         detail: str | None = None,
     ) -> Any:
@@ -116,7 +115,6 @@ class SkillUIBridge:
     async def request_captcha(
         self,
         image_base64: str,
-        *,
         attempt: int = 1,
         hint: str = "请输入图中的图形验证码",
         timeout: float = 180.0,
@@ -131,14 +129,12 @@ class SkillUIBridge:
     async def request_manual_takeover(
         self,
         message: str = "已在桌面弹出浏览器窗口，请完成登录后点击「我已完成登录」",
-        *,
         timeout: float = 300.0,
     ) -> dict[str, Any]:
         return await self._run.request_manual_takeover(message=message, timeout=timeout)
 
     async def request_human_review(
         self,
-        *,
         assertions: list[AssertionItem | dict[str, Any]],
         preview_blocks: list[PreviewBlock | dict[str, Any]] | None = None,
         diffs: list[DiffItem | dict[str, Any]] | None = None,
@@ -201,7 +197,11 @@ class SkillContext:
         self.secrets = SkillSecretsFacade(skill_id)
         self.llm = CloudAIClient(allow_cloud_ai=allow_ai)
         self.l1 = L1Namespace()
-        self.l2 = L2BrowserCapability(ui_bridge=self.ui, check_aborted=self.check_aborted)
+        self.l2 = L2BrowserCapability(
+            ui_bridge=self.ui,
+            check_aborted=self.check_aborted,
+            run_ctx=run_ctx,
+        )
         self.l3 = L3GuiCapability(ai_client=self.llm)
 
     def check_aborted(self) -> None:

@@ -154,7 +154,14 @@ def load_skill_executor(loaded: LoadedSkill) -> BaseSkillExecutor:
             if spec is None or spec.loader is None:
                 raise RuntimeError(f"无法加载技能模块：{exec_file}")
             mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(mod)
+            # Register in sys.modules before exec_module so @dataclass with
+            # `from __future__ import annotations` can resolve cls.__module__.
+            sys.modules[module_name] = mod
+            try:
+                spec.loader.exec_module(mod)
+            except Exception:
+                sys.modules.pop(module_name, None)
+                raise
 
             for _, obj in inspect.getmembers(mod, inspect.isclass):
                 if issubclass(obj, BaseSkillExecutor) and obj is not BaseSkillExecutor:

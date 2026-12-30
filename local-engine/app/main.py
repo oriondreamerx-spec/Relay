@@ -48,6 +48,7 @@ from app.models import (
     SkillConfigUpdate,
     StageLocalRequest,
     ToggleSkillRequest,
+    WatchToggleRequest,
 )
 from app.registry import (
     get_loaded_skill,
@@ -275,6 +276,35 @@ async def commit_run_review(run_id: str, body: CommitReviewRequest) -> dict[str,
     if not ok:
         raise HTTPException(status_code=409, detail=err or "当前任务不允许放行提交")
     return {"ok": True, "run_id": run_id, "approved": body.approved}
+
+
+@app.post("/api/runs/{run_id}/pause")
+async def pause_skill_run(run_id: str) -> dict[str, Any]:
+    ctx = run_manager.get_run(run_id)
+    if not ctx:
+        raise HTTPException(status_code=404, detail="未找到对应的运行记录")
+    if ctx.snapshot.status not in ("running", "awaiting_review"):
+        raise HTTPException(status_code=409, detail="当前任务未处于运行状态")
+    await ctx.set_paused(True)
+    return {"ok": True, "run_id": run_id, "paused": True}
+
+
+@app.post("/api/runs/{run_id}/resume")
+async def resume_skill_run(run_id: str) -> dict[str, Any]:
+    ctx = run_manager.get_run(run_id)
+    if not ctx:
+        raise HTTPException(status_code=404, detail="未找到对应的运行记录")
+    await ctx.set_paused(False)
+    return {"ok": True, "run_id": run_id, "paused": False}
+
+
+@app.post("/api/runs/{run_id}/watch")
+async def toggle_skill_run_watch(run_id: str, body: WatchToggleRequest) -> dict[str, Any]:
+    ctx = run_manager.get_run(run_id)
+    if not ctx:
+        raise HTTPException(status_code=404, detail="未找到对应的运行记录")
+    await ctx.set_live_watch(body.enabled)
+    return {"ok": True, "run_id": run_id, "enabled": body.enabled}
 
 
 @app.post("/api/runs/{run_id}/abort")

@@ -253,6 +253,12 @@ export interface SkillRunSnapshot {
   pending_review?: PendingReview | null;
   manual_takeover_active: boolean;
   manual_takeover_message: string;
+  paused?: boolean;
+  live_watch_enabled?: boolean;
+  live_preview_base64?: string | null;
+  live_preview_url?: string;
+  live_preview_title?: string;
+  live_preview_updated_at?: string | null;
   error?: string | null;
 }
 
@@ -376,6 +382,24 @@ export type SkillWsEvent =
       type: "manual_takeover_active";
       run_id: string;
       message: string;
+    }
+  | {
+      type: "run_paused";
+      run_id: string;
+      paused: boolean;
+    }
+  | {
+      type: "live_watch_changed";
+      run_id: string;
+      enabled: boolean;
+    }
+  | {
+      type: "live_preview";
+      run_id: string;
+      image_base64: string;
+      url: string;
+      title: string;
+      updated_at: string;
     }
   | ({
       type: "file_verified";

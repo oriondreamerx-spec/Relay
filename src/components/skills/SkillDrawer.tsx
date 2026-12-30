@@ -10,15 +10,20 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Eye,
+  EyeOff,
   FileUp,
   FolderOpen,
   Layers,
   Loader2,
   Monitor,
+  Pause,
   Play,
   RefreshCw,
+  Settings2,
   ShieldAlert,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Square,
   Trash2,
@@ -88,11 +93,12 @@ export function SkillDrawer({
     initialTab
   );
   const [selectedSkillId, setSelectedSkillId] = useState<string>("");
+  const [expandedSkillId, setExpandedSkillId] = useState<string | null>(null);
+  const [cardPanel, setCardPanel] = useState<"params" | "config">("params");
 
   // Generic schema-driven config state
   const [configLoading, setConfigLoading] = useState(false);
   const [configSaving, setConfigSaving] = useState(false);
-  const [configExpanded, setConfigExpanded] = useState(false);
   const [configDirty, setConfigDirty] = useState(false);
   const [configValues, setConfigValues] = useState<Record<string, unknown>>({});
   const [secretKeysSet, setSecretKeysSet] = useState<string[]>([]);
@@ -136,8 +142,19 @@ export function SkillDrawer({
   );
   const [submittingReview, setSubmittingReview] = useState(false);
 
-  // Post-run
+  // Post-run & supervision controls
   const [aborting, setAborting] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [togglingPause, setTogglingPause] = useState(false);
+  const [liveWatch, setLiveWatch] = useState(true);
+  const [forceHeaded, setForceHeaded] = useState(true);
+  const [livePreview, setLivePreview] = useState<{
+    image_base64: string;
+    url: string;
+    title: string;
+    updated_at: string;
+  } | null>(null);
+  const [livePreviewExpanded, setLivePreviewExpanded] = useState(true);
   const [loggingCompletion, setLoggingCompletion] = useState(false);
   const [loggedDone, setLoggedDone] = useState(false);
 
@@ -184,9 +201,13 @@ export function SkillDrawer({
       setActiveTab(initialTab);
       if (initialSkillId) {
         setSelectedSkillId(initialSkillId);
+        if (initialDroppedPaths && initialDroppedPaths.length > 0) {
+          setExpandedSkillId(initialSkillId);
+          setCardPanel("params");
+        }
       }
     }
-  }, [open, initialSkillId, initialTab]);
+  }, [open, initialSkillId, initialTab, initialDroppedPaths]);
 
   // Populate path_list run param when files were dropped onto Dynamic Island / window
   useEffect(() => {
@@ -225,6 +246,20 @@ export function SkillDrawer({
         ? snap.manual_takeover_message || "请在桌面浏览器完成登录"
         : null
     );
+    setPaused(Boolean(snap.paused));
+    if (typeof snap.live_watch_enabled === "boolean") {
+      setLiveWatch(snap.live_watch_enabled);
+    }
+    if (snap.live_preview_base64) {
+      setLivePreview({
+        image_base64: snap.live_preview_base64,
+        url: snap.live_preview_url || "",
+        title: snap.live_preview_title || "",
+        updated_at: snap.live_preview_updated_at || "",
+      });
+    } else if (snap.live_watch_enabled === false) {
+      setLivePreview(null);
+    }
     if (snap.status === "awaiting_review" && snap.pending_review) {
       const initialSoft: Record<string, string> = {};
       snap.pending_review.editable_soft_fields.forEach((f) => {
@@ -306,7 +341,30 @@ export function SkillDrawer({
         return;
       }
 
+      if (evt.type === "run_paused") {
+        setPaused(evt.paused);
+        return;
+      }
+
+      if (evt.type === "live_watch_changed") {
+        setLiveWatch(evt.enabled);
+        if (!evt.enabled) setLivePreview(null);
+        return;
+      }
+
+      if (evt.type === "live_preview") {
+        setLivePreview({
+          image_base64: evt.image_base64,
+          url: evt.url,
+          title: evt.title,
+          updated_at: evt.updated_at,
+        });
+        return;
+      }
+
       if (evt.type === "review_ready") {
+        setPendingCaptcha(null);
+        setManualTakeoverMsg(null);
         setPendingReview(evt.review);
         setAssertions(evt.review.assertions || []);
         setPreviewBlocks(evt.review.preview_blocks || []);
@@ -354,6 +412,16 @@ export function SkillDrawer({
           setItems(evt.items);
         }
         setRunError(evt.error || null);
+        setSteps((prev) =>
+          prev.map((st) =>
+            st.status === "running"
+              ? {
+                  ...st,
+                  status: evt.status === "success" ? "done" : "warning",
+                }
+              : st
+          )
+        );
         setPhase("completed");
         setAborting(false);
       }
@@ -376,10 +444,12 @@ export function SkillDrawer({
           setSecretDrafts({});
           setClearedSecrets(new Set());
           setConfigDirty(false);
-          setConfigExpanded(
+          if (
             !res.data.isConfigured &&
-              (res.data.local_config_schema || []).length > 0
-          );
+            (res.data.local_config_schema || []).length > 0
+          ) {
+            setCardPanel("config");
+          }
         }
       } finally {
         setConfigLoading(false);
@@ -474,7 +544,10 @@ export function SkillDrawer({
       setSecretDrafts({});
       setClearedSecrets(new Set());
       setConfigDirty(false);
-      if (res.data.isConfigured) setConfigExpanded(false);
+      if (res.data.isConfigured) {
+        setCardPanel("params");
+        void bridge.refreshSkills();
+      }
       if (!silent) onNotify("技能本机配置已加密保存");
       return true;
     } finally {
@@ -482,26 +555,56 @@ export function SkillDrawer({
     }
   }
 
-  async function startExecution() {
-    if (!activeSkill || startingRun) return;
-    if (
-      activeSkill.local_config_schema.length > 0 &&
-      (configDirty || !isConfigured)
-    ) {
-      const ok = await handleSaveConfig(true);
-      if (!ok) return;
+  async function startExecution(targetSkill?: LocalSkillSummary) {
+    const skillToRun = targetSkill || activeSkill;
+    if (!skillToRun || startingRun) return;
+    const isSameSelected = activeSkill?.id === skillToRun.id;
+
+    // Select the target skill so execution view tracks it
+    if (!isSameSelected) {
+      setSelectedSkillId(skillToRun.id);
     }
 
+    // Check local config readiness
+    const configuredNow = isSameSelected ? isConfigured : skillToRun.isConfigured;
+    if (skillToRun.local_config_schema.length > 0) {
+      if (!isSameSelected && !configuredNow) {
+        setExpandedSkillId(skillToRun.id);
+        setCardPanel("config");
+        onNotify(`请先完成「${skillToRun.name}」的本机配置`);
+        return;
+      }
+      if (isSameSelected && (configDirty || !configuredNow)) {
+        const ok = await handleSaveConfig(true);
+        if (!ok) {
+          setExpandedSkillId(skillToRun.id);
+          setCardPanel("config");
+          return;
+        }
+      }
+    }
+
+    // Resolve run params for the target skill
+    const effectiveParams: Record<string, unknown> = isSameSelected
+      ? { ...runParams }
+      : Object.fromEntries(
+          skillToRun.run_params_schema
+            .filter((f) => f.default !== undefined && f.default !== null)
+            .map((f) => [f.key, f.default])
+        );
+
     // Validate required run_params_schema fields
-    for (const field of activeSkill.run_params_schema) {
+    for (const field of skillToRun.run_params_schema) {
       if (!field.required) continue;
-      const v = runParams[field.key];
+      const v = effectiveParams[field.key];
       const empty =
         v === undefined ||
         v === null ||
         (typeof v === "string" && !v.trim()) ||
         (Array.isArray(v) && v.length === 0);
       if (empty) {
+        setExpandedSkillId(skillToRun.id);
+        setCardPanel("params");
         onNotify(`请填写必填参数「${field.label}」`);
         return;
       }
@@ -520,15 +623,23 @@ export function SkillDrawer({
     setPendingReview(null);
     setManualTakeoverMsg(null);
     setAborting(false);
+    setPaused(false);
+    setLivePreview(null);
 
     try {
       const res = await bridge.fetchLocal<{
         run_id: string;
         skill_id: string;
         status: "running";
-      }>(`/api/skills/${encodeURIComponent(activeSkill.id)}/run`, {
+      }>(`/api/skills/${encodeURIComponent(skillToRun.id)}/run`, {
         method: "POST",
-        body: JSON.stringify({ params: runParams }),
+        body: JSON.stringify({
+          params: {
+            ...effectiveParams,
+            _live_watch: liveWatch,
+            _force_headed: forceHeaded,
+          },
+        }),
       });
 
       if (!res.ok || !res.data?.run_id) {
@@ -572,11 +683,45 @@ export function SkillDrawer({
         setPendingCaptcha(null);
         setCaptchaCode("");
       } else if (action === "manual_done") {
+        setPendingCaptcha(null);
         setManualTakeoverMsg(null);
       }
     } finally {
       setSubmittingCaptcha(false);
     }
+  }
+
+  async function handleTogglePause() {
+    if (!runId || togglingPause) return;
+    const nextPaused = !paused;
+    setTogglingPause(true);
+    try {
+      const res = await bridge.fetchLocal(
+        `/api/runs/${encodeURIComponent(runId)}/${nextPaused ? "pause" : "resume"}`,
+        { method: "POST" }
+      );
+      if (!res.ok) {
+        onNotify(res.error || (nextPaused ? "暂停失败" : "继续执行失败"));
+        return;
+      }
+      setPaused(nextPaused);
+      onNotify(nextPaused ? "已暂停智能体，将在当前步骤停下" : "已恢复自动执行");
+    } finally {
+      setTogglingPause(false);
+    }
+  }
+
+  async function handleToggleLiveWatch(nextEnabled: boolean) {
+    setLiveWatch(nextEnabled);
+    if (!nextEnabled) setLivePreview(null);
+    if (!runId || (phase !== "running" && phase !== "review")) return;
+    await bridge.fetchLocal(
+      `/api/runs/${encodeURIComponent(runId)}/watch`,
+      {
+        method: "POST",
+        body: JSON.stringify({ enabled: nextEnabled }),
+      }
+    );
   }
 
   async function handleReviewDecision(approved: boolean) {
@@ -1138,123 +1283,162 @@ export function SkillDrawer({
                     </button>
                   </div>
                 </div>
-              ) : (
-                /* Generic Schema-Driven Skill Execution Workspace */
-                <>
-                  {/* Skill Switcher Pills */}
-                  {visibleSkills.length > 0 && (
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      {visibleSkills.map((sk) => {
-                        const selected = sk.id === activeSkill.id;
-                        return (
-                          <button
-                            key={sk.id}
-                            type="button"
-                            disabled={phase === "running"}
-                            onClick={() => {
-                              setSelectedSkillId(sk.id);
-                              setPhase("idle");
-                            }}
-                            className={`h-[30px] pl-1.5 pr-3 rounded-full text-[12px] font-medium inline-flex items-center gap-1.5 border transition-all cursor-pointer ${
-                              selected
-                                ? "bg-[#1F1C18] text-[#FAF6F0] border-[#1F1C18]"
-                                : "bg-white text-[#4E4A45] border-[rgba(31,28,24,0.08)] hover:border-[#1F1C18]/30"
-                            }`}
-                          >
+              ) : phase === "idle" ? (
+                /* Unified Multi-Skill Compact Card List (Each Skill = 1 Self-Contained Card) */
+                <div className="space-y-3">
+                  {visibleSkills.map((sk) => {
+                    const isSelected = activeSkill?.id === sk.id;
+                    const isExpanded = expandedSkillId === sk.id;
+                    const configured = isSelected
+                      ? isConfigured
+                      : sk.isConfigured;
+                    const hasLocalConfig = sk.local_config_schema.length > 0;
+                    const paramCount = sk.run_params_schema.length;
+
+                    const openCardPanel = (panel: "params" | "config") => {
+                      if (isExpanded && cardPanel === panel) {
+                        setExpandedSkillId(null);
+                        return;
+                      }
+                      setSelectedSkillId(sk.id);
+                      setCardPanel(panel);
+                      setExpandedSkillId(sk.id);
+                    };
+
+                    return (
+                      <div
+                        key={sk.id}
+                        className={`rounded-[18px] bg-white border transition-all shadow-2xs overflow-hidden ${
+                          isExpanded
+                            ? "border-[#1F1C18]/20 shadow-xs"
+                            : "border-[rgba(31,28,24,0.08)] hover:border-[rgba(31,28,24,0.16)]"
+                        }`}
+                      >
+                        {/* Compact Card Header & Quick Action Bar */}
+                        <div className="p-3.5 space-y-2.5">
+                          <div className="flex items-start gap-2.5">
                             <SkillLayerBadge
                               layer={sk.required_layers[0] || "L1"}
                               variant="icon"
-                              size="sm"
-                              className="!w-5 !h-5"
+                              size="md"
+                              className="mt-0.5 shrink-0"
                             />
-                            <span>{sk.name}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {/* Active Skill Summary Header Card */}
-                  <div className="rounded-[18px] bg-white border border-[rgba(31,28,24,0.07)] p-4 space-y-2 shadow-2xs">
-                    <div className="flex items-start justify-between gap-2.5">
-                      <div className="flex items-start gap-3 min-w-0">
-                        <SkillLayerBadge
-                          layer={activeSkill.required_layers[0] || "L1"}
-                          variant="icon"
-                          size="md"
-                          className="mt-0.5"
-                        />
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <h3 className="text-[14.5px] font-semibold text-[#1F1C18]">
-                              {activeSkill.name}
-                            </h3>
-                            <span className="text-[10.5px] px-2 py-0.5 rounded-full bg-[#FAF6F0] border border-[rgba(31,28,24,0.07)] text-[#635B52]">
-                              {modeBadge(activeSkill.execution_mode)}
-                            </span>
-                            {activeSkill.required_layers.map((layer) => (
-                              <SkillLayerBadge
-                                key={layer}
-                                layer={layer}
-                                variant="pill"
-                                size="sm"
-                              />
-                            ))}
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <h3 className="text-[14px] font-semibold text-[#1F1C18] leading-snug">
+                                  {sk.name}
+                                </h3>
+                                {hasLocalConfig && (
+                                  <span
+                                    className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium ${
+                                      configured
+                                        ? "bg-[#EEF3EF] text-[#3F5343]"
+                                        : "bg-[#FDF4E6] text-[#B57622]"
+                                    }`}
+                                  >
+                                    {configured ? "已就绪" : "待配置"}
+                                  </span>
+                                )}
+                                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#FAF6F0] border border-[rgba(31,28,24,0.06)] text-[#635B52]">
+                                  {modeBadge(sk.execution_mode)}
+                                </span>
+                                {sk.required_layers.map((layer) => (
+                                  <SkillLayerBadge
+                                    key={layer}
+                                    layer={layer}
+                                    variant="pill"
+                                    size="sm"
+                                  />
+                                ))}
+                              </div>
+                              {sk.short_desc && (
+                                <p
+                                  className={`text-[11.5px] text-[#635B52] mt-1 leading-relaxed ${
+                                    isExpanded ? "" : "line-clamp-1"
+                                  }`}
+                                >
+                                  {sk.short_desc}
+                                </p>
+                              )}
+                            </div>
                           </div>
-                          {activeSkill.short_desc && (
-                            <p className="text-[12px] text-[#635B52] mt-1">
-                              {activeSkill.short_desc}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                      {activeSkill.source === "installed" && phase === "idle" && (
-                        <button
-                          type="button"
-                          onClick={() => void handleUninstallSkill(activeSkill)}
-                          title="卸载该技能"
-                          className="p-1.5 rounded-lg text-[#9A9084] hover:text-[#D46A43] hover:bg-[#FBEFE9] transition-colors cursor-pointer shrink-0"
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      )}
-                    </div>
-                  </div>
 
-                  {phase === "idle" ? (
-                    <>
-                      {/* Optional Collapsible Local Config Schema Card */}
-                      {activeSkill.local_config_schema.length > 0 && (
-                        <div className="rounded-[18px] bg-white border border-[rgba(31,28,24,0.07)] shadow-2xs overflow-hidden">
-                          <button
-                            type="button"
-                            onClick={() => setConfigExpanded((v) => !v)}
-                            className="w-full px-4 py-3.5 flex items-center justify-between gap-2 text-left hover:bg-[#FAF6F0]/50 cursor-pointer"
-                          >
-                            <div className="flex items-center gap-2">
-                              <span className="text-[13px] font-semibold text-[#1F1C18]">
-                                本机技能配置
-                              </span>
-                              <span
-                                className={`text-[10.5px] px-2 py-0.5 rounded-full ${
-                                  isConfigured
-                                    ? "bg-[#EEF3EF] text-[#3F5343]"
-                                    : "bg-[#FDF4E6] text-[#B57622]"
+                          {/* Unified Inline Controls Row */}
+                          <div className="flex items-center justify-between gap-2 pt-2 border-t border-[rgba(31,28,24,0.05)]">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              {hasLocalConfig && (
+                                <button
+                                  type="button"
+                                  onClick={() => openCardPanel("config")}
+                                  className={`h-[28px] px-2.5 rounded-full text-[11.5px] font-medium inline-flex items-center gap-1.5 border transition-colors cursor-pointer ${
+                                    isExpanded && cardPanel === "config"
+                                      ? "bg-[#1F1C18] text-[#FAF6F0] border-[#1F1C18]"
+                                      : !configured
+                                        ? "bg-[#FDF4E6] text-[#9A6017] border-[#E5A24B]/35 hover:bg-[#F9EAD2]"
+                                        : "bg-[#FAF6F0] text-[#4E4A45] border-[rgba(31,28,24,0.08)] hover:bg-[#F2ECE2]"
+                                  }`}
+                                >
+                                  <Settings2 size={11.5} />
+                                  <span>配置</span>
+                                  {!configured && (
+                                    <span className="w-1.5 h-1.5 rounded-full bg-[#D46A43]" />
+                                  )}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => openCardPanel("params")}
+                                className={`h-[28px] px-2.5 rounded-full text-[11.5px] font-medium inline-flex items-center gap-1.5 border transition-colors cursor-pointer ${
+                                  isExpanded && cardPanel === "params"
+                                    ? "bg-[#1F1C18] text-[#FAF6F0] border-[#1F1C18]"
+                                    : "bg-[#FAF6F0] text-[#4E4A45] border-[rgba(31,28,24,0.08)] hover:bg-[#F2ECE2]"
                                 }`}
                               >
-                                {isConfigured ? "已就绪" : "待配置"}
-                              </span>
+                                <SlidersHorizontal size={11.5} />
+                                <span>
+                                  {paramCount > 0 ? `参数 (${paramCount})` : "参数与监看"}
+                                </span>
+                                {isExpanded ? (
+                                  <ChevronUp size={11.5} />
+                                ) : (
+                                  <ChevronDown size={11.5} />
+                                )}
+                              </button>
                             </div>
-                            {configExpanded ? (
-                              <ChevronUp size={15} className="text-[#8A8075]" />
-                            ) : (
-                              <ChevronDown size={15} className="text-[#8A8075]" />
-                            )}
-                          </button>
 
-                          {configExpanded && (
-                            <div className="px-4 pb-4 pt-2 border-t border-[rgba(31,28,24,0.05)] space-y-3">
-                              {configLoading ? (
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {sk.source === "installed" && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleUninstallSkill(sk)}
+                                  title="卸载该技能"
+                                  className="h-[28px] w-[28px] rounded-full text-[#9A9084] hover:text-[#D46A43] hover:bg-[#FBEFE9] inline-flex items-center justify-center transition-colors cursor-pointer"
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                disabled={startingRun}
+                                onClick={() => void startExecution(sk)}
+                                className="h-[28px] px-3.5 rounded-full bg-[#1F1C18] hover:bg-[#332E28] text-[#FAF6F0] text-[11.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-2xs"
+                              >
+                                {startingRun && isSelected ? (
+                                  <Loader2 size={11.5} className="animate-spin" />
+                                ) : (
+                                  <Play size={11} />
+                                )}
+                                <span>执行</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Collapsible Inline Config / Params Body Inside the Same Card */}
+                        {isExpanded && isSelected && (
+                          <div className="px-3.5 pb-3.5 pt-3 border-t border-[rgba(31,28,24,0.06)] bg-[#FAF6F0]/45 space-y-3">
+                            {cardPanel === "config" && hasLocalConfig ? (
+                              configLoading ? (
                                 <div className="py-3 flex items-center gap-2 text-[12px] text-[#8A8075]">
                                   <Loader2 size={13} className="animate-spin" />
                                   <span>读取配置中...</span>
@@ -1262,7 +1446,7 @@ export function SkillDrawer({
                               ) : (
                                 <>
                                   <SchemaFormRenderer
-                                    fields={activeSkill.local_config_schema}
+                                    fields={sk.local_config_schema}
                                     values={configValues}
                                     onChange={(k, v) => {
                                       setConfigValues((prev) => ({
@@ -1291,7 +1475,14 @@ export function SkillDrawer({
                                       setConfigDirty(true);
                                     }}
                                   />
-                                  <div className="flex justify-end">
+                                  <div className="flex items-center justify-between pt-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => setExpandedSkillId(null)}
+                                      className="text-[11.5px] text-[#8A8075] hover:text-[#1F1C18] cursor-pointer"
+                                    >
+                                      收起
+                                    </button>
                                     <button
                                       type="button"
                                       disabled={configSaving}
@@ -1302,49 +1493,116 @@ export function SkillDrawer({
                                     </button>
                                   </div>
                                 </>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      )}
+                              )
+                            ) : (
+                              <>
+                                {sk.run_params_schema.length > 0 ? (
+                                  <SchemaFormRenderer
+                                    fields={sk.run_params_schema}
+                                    values={runParams}
+                                    onChange={(k, v) =>
+                                      setRunParams((prev) => ({ ...prev, [k]: v }))
+                                    }
+                                  />
+                                ) : (
+                                  <p className="text-[12px] text-[#8A8075]">
+                                    该技能无需额外输入参数，可直接启动执行。
+                                  </p>
+                                )}
 
-                      {/* Generic Run Parameters Schema Form */}
-                      <div className="rounded-[18px] bg-white border border-[rgba(31,28,24,0.07)] p-4 space-y-3.5 shadow-2xs">
-                        <div className="text-[13px] font-semibold text-[#1F1C18]">
-                          运行参数
-                        </div>
-                        {activeSkill.run_params_schema.length > 0 ? (
-                          <SchemaFormRenderer
-                            fields={activeSkill.run_params_schema}
-                            values={runParams}
-                            onChange={(k, v) =>
-                              setRunParams((prev) => ({ ...prev, [k]: v }))
-                            }
-                          />
-                        ) : (
-                          <p className="text-[12px] text-[#8A8075]">
-                            该技能无需额外输入参数，可直接启动执行。
-                          </p>
+                                {/* Compact Live Supervision & Visibility Strip */}
+                                <div className="rounded-xl bg-white border border-[rgba(31,28,24,0.06)] px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                                  <span className="text-[11.5px] font-medium text-[#1F1C18] inline-flex items-center gap-1.5">
+                                    <Eye size={12.5} className="text-[#6B7C6E]" />
+                                    <span>实时监看</span>
+                                  </span>
+                                  <div className="flex flex-wrap items-center gap-3">
+                                    <label className="inline-flex items-center gap-1.5 text-[11.5px] text-[#4E4A45] cursor-pointer select-none">
+                                      <input
+                                        type="checkbox"
+                                        checked={liveWatch}
+                                        onChange={(e) => setLiveWatch(e.target.checked)}
+                                        className="rounded border-[rgba(31,28,24,0.25)] accent-[#1F1C18]"
+                                      />
+                                      <span>抽屉画面</span>
+                                    </label>
+                                    <label className="inline-flex items-center gap-1.5 text-[11.5px] text-[#4E4A45] cursor-pointer select-none">
+                                      <input
+                                        type="checkbox"
+                                        checked={forceHeaded}
+                                        onChange={(e) => setForceHeaded(e.target.checked)}
+                                        className="rounded border-[rgba(31,28,24,0.25)] accent-[#1F1C18]"
+                                      />
+                                      <span>弹出浏览器</span>
+                                    </label>
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center justify-between gap-2 pt-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => setExpandedSkillId(null)}
+                                    className="text-[11.5px] text-[#8A8075] hover:text-[#1F1C18] cursor-pointer"
+                                  >
+                                    收起
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={startingRun}
+                                    onClick={() => void startExecution(sk)}
+                                    className="h-[34px] px-5 rounded-full bg-[#1F1C18] hover:bg-[#332E28] text-[#FAF6F0] text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-2xs"
+                                  >
+                                    {startingRun ? (
+                                      <Loader2 size={12.5} className="animate-spin" />
+                                    ) : (
+                                      <Play size={12} />
+                                    )}
+                                    <span>开始执行</span>
+                                  </button>
+                                </div>
+                              </>
+                            )}
+                          </div>
                         )}
-
-                        <button
-                          type="button"
-                          disabled={startingRun}
-                          onClick={() => void startExecution()}
-                          className="w-full h-[40px] rounded-full bg-[#1F1C18] hover:bg-[#332E28] text-[#FAF6F0] text-[13px] font-medium inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shadow-xs"
-                        >
-                          {startingRun ? (
-                            <Loader2 size={14} className="animate-spin" />
-                          ) : (
-                            <Play size={14} />
-                          )}
-                          <span>开始执行「{activeSkill.name}」</span>
-                        </button>
                       </div>
-                    </>
-                  ) : (
-                    /* Running / Review / Completed View */
-                    <div className="space-y-4">
+                    );
+                  })}
+                </div>
+              ) : (
+                /* Running / Review / Completed View */
+                <>
+                  {/* Compact Active Skill Header */}
+                  <div className="rounded-[18px] bg-white border border-[rgba(31,28,24,0.07)] px-4 py-3 shadow-2xs">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <SkillLayerBadge
+                        layer={activeSkill.required_layers[0] || "L1"}
+                        variant="icon"
+                        size="sm"
+                        className="shrink-0"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <h3 className="text-[13.5px] font-semibold text-[#1F1C18] truncate">
+                            {activeSkill.name}
+                          </h3>
+                          <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#FAF6F0] border border-[rgba(31,28,24,0.07)] text-[#635B52]">
+                            {modeBadge(activeSkill.execution_mode)}
+                          </span>
+                          {activeSkill.required_layers.map((layer) => (
+                            <SkillLayerBadge
+                              key={layer}
+                              layer={layer}
+                              variant="pill"
+                              size="sm"
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Running / Review / Completed Body */}
+                  <div className="space-y-4">
                       {/* Status & Emergency Stop / Abort Bar */}
                       <div className="rounded-[18px] bg-white border border-[rgba(31,28,24,0.07)] p-4 space-y-3 shadow-2xs">
                         <div className="flex items-center justify-between gap-2">
@@ -1369,7 +1627,9 @@ export function SkillDrawer({
                             )}
                             <span>
                               {phase === "running"
-                                ? "本地引擎执行中"
+                                ? paused
+                                  ? "已暂停（等待你点击继续）"
+                                  : "本地引擎执行中"
                                 : phase === "review"
                                   ? "等待人工红线过目放行"
                                   : runStatus === "success"
@@ -1383,7 +1643,35 @@ export function SkillDrawer({
                           </div>
 
                           {(phase === "running" || phase === "review") && (
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                              <button
+                                type="button"
+                                onClick={() => void handleToggleLiveWatch(!liveWatch)}
+                                title={liveWatch ? "关闭实时画面监看" : "开启实时画面监看"}
+                                className={`h-[28px] px-2.5 rounded-full text-[11.5px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                                  liveWatch
+                                    ? "bg-[#EEF3EF] text-[#3F5343] hover:bg-[#E2ECE4]"
+                                    : "bg-[#FAF6F0] text-[#8A8075] hover:text-[#1F1C18]"
+                                }`}
+                              >
+                                {liveWatch ? <Eye size={11} /> : <EyeOff size={11} />}
+                                <span>{liveWatch ? "监看中" : "监看关"}</span>
+                              </button>
+                              {phase === "running" && (
+                                <button
+                                  type="button"
+                                  disabled={togglingPause}
+                                  onClick={() => void handleTogglePause()}
+                                  className={`h-[28px] px-3 rounded-full text-[11.5px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                                    paused
+                                      ? "bg-[#1F1C18] text-[#FAF6F0] hover:bg-[#332E28]"
+                                      : "bg-[#FDF4E6] text-[#9A6017] hover:bg-[#F8E7CD]"
+                                  }`}
+                                >
+                                  {paused ? <Play size={10} /> : <Pause size={10} />}
+                                  <span>{paused ? "继续" : "暂停"}</span>
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 disabled={aborting}
@@ -1433,7 +1721,8 @@ export function SkillDrawer({
                                       size={13}
                                       className="text-[#6B7C6E] mt-0.5 shrink-0"
                                     />
-                                  ) : st.status === "running" ? (
+                                  ) : st.status === "running" &&
+                                    phase !== "completed" ? (
                                     <Loader2
                                       size={13}
                                       className="text-[#D46A43] animate-spin mt-0.5 shrink-0"
@@ -1470,6 +1759,57 @@ export function SkillDrawer({
                           </div>
                         )}
                       </div>
+
+                      {/* Live Browser Operation Monitor */}
+                      {(phase === "running" || phase === "review") && liveWatch && (
+                        <div className="rounded-[18px] bg-white border border-[rgba(31,28,24,0.08)] overflow-hidden shadow-2xs">
+                          <button
+                            type="button"
+                            onClick={() => setLivePreviewExpanded((v) => !v)}
+                            className="w-full px-4 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-[#FAF6F0]/50 cursor-pointer"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="w-2 h-2 rounded-full bg-[#6B7C6E] animate-pulse shrink-0" />
+                              <span className="text-[12.5px] font-semibold text-[#1F1C18] shrink-0">
+                                智能体实时操作画面
+                              </span>
+                              {livePreview?.title && (
+                                <span className="text-[11px] text-[#8A8075] truncate">
+                                  · {livePreview.title}
+                                </span>
+                              )}
+                            </div>
+                            {livePreviewExpanded ? (
+                              <ChevronUp size={14} className="text-[#8A8075] shrink-0" />
+                            ) : (
+                              <ChevronDown size={14} className="text-[#8A8075] shrink-0" />
+                            )}
+                          </button>
+                          {livePreviewExpanded && (
+                            <div className="px-3 pb-3 pt-1 border-t border-[rgba(31,28,24,0.05)] space-y-2">
+                              {livePreview?.image_base64 ? (
+                                <>
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img
+                                    src={`data:image/jpeg;base64,${livePreview.image_base64}`}
+                                    alt="智能体实时操作画面"
+                                    className="w-full rounded-xl border border-[rgba(31,28,24,0.1)] bg-[#1F1C18]/5 object-contain max-h-[240px]"
+                                  />
+                                  {livePreview.url && (
+                                    <div className="text-[11px] text-[#8A8075] truncate px-1">
+                                      当前页面：{livePreview.url}
+                                    </div>
+                                  )}
+                                </>
+                              ) : (
+                                <div className="py-6 text-center text-[12px] text-[#8A8075]">
+                                  等待浏览器页面画面回传（约每 2 秒刷新一次）...
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
 
                       {/* Generic Graphical Captcha Loop Card */}
                       {pendingCaptcha && (
@@ -1520,16 +1860,29 @@ export function SkillDrawer({
                               继续
                             </button>
                           </div>
-                          <button
-                            type="button"
-                            disabled={submittingCaptcha}
-                            onClick={() =>
-                              void handleCaptchaAction("manual_takeover")
-                            }
-                            className="text-[11.5px] text-[#635B52] hover:text-[#1F1C18] underline cursor-pointer"
-                          >
-                            遇到滑块或复杂验证？切到可见浏览器手动登录
-                          </button>
+                          <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[rgba(31,28,24,0.06)]">
+                            <button
+                              type="button"
+                              disabled={submittingCaptcha}
+                              onClick={() =>
+                                void handleCaptchaAction("manual_done")
+                              }
+                              className="h-[34px] px-4 rounded-full bg-[#3F5343] hover:bg-[#324436] text-[#FAF6F0] text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                            >
+                              <CheckCircle2 size={13} />
+                              <span>我已完成登录，继续自动执行</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={submittingCaptcha}
+                              onClick={() =>
+                                void handleCaptchaAction("manual_takeover")
+                              }
+                              className="h-[34px] px-3.5 rounded-full bg-[#FAF6F0] hover:bg-[#F2ECE2] border border-[rgba(31,28,24,0.1)] text-[#4E4A45] text-[12px] font-medium cursor-pointer disabled:opacity-50"
+                            >
+                              切到可见浏览器手动登录
+                            </button>
+                          </div>
                         </div>
                       )}
 
@@ -1795,12 +2148,11 @@ export function SkillDrawer({
                             onClick={() => setPhase("idle")}
                             className="h-[36px] px-3.5 rounded-full bg-[#EFECE5] text-[#4E4A45] text-[12px] cursor-pointer"
                           >
-                            返回参数页
+                            返回技能列表
                           </button>
                         </div>
                       )}
                     </div>
-                  )}
                 </>
               )}
             </div>

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import os
 import tempfile
@@ -37,14 +38,60 @@ class BrowserSession:
         headed: bool = False,
         ui_bridge: Any = None,
         check_aborted: Callable[[], None] | None = None,
+        run_ctx: Any = None,
     ) -> None:
         self.profile_dir = profile_dir
-        self.headed = headed
+        self._run_ctx = run_ctx
+        self.headed = True if (run_ctx is not None and getattr(run_ctx, "force_headed", False)) else headed
         self._ui = ui_bridge
         self._check_aborted = check_aborted or (lambda: None)
         self._pw: Playwright | None = None
         self.context: BrowserContext | None = None
         self.page: Page | None = None
+        self._preview_task: asyncio.Task[None] | None = None
+
+    async def _preview_loop(self) -> None:
+        """Periodically capture a lightweight JPEG frame of the active browser page for live monitoring."""
+        while True:
+            try:
+                await asyncio.sleep(1.8)
+                run_ctx = self._run_ctx
+                if run_ctx is None or not getattr(run_ctx, "live_watch_enabled", False):
+                    continue
+                if getattr(run_ctx, "abort_event", None) and run_ctx.abort_event.is_set():
+                    break
+                page = self.page
+                if page is None or page.is_closed():
+                    continue
+                raw = await page.screenshot(type="jpeg", quality=55, timeout=2500)
+                b64 = base64.b64encode(raw).decode("ascii")
+                url = page.url or ""
+                try:
+                    title = await page.title()
+                except Exception:
+                    title = ""
+                await run_ctx.emit_live_preview(b64, url=url, title=title)
+            except asyncio.CancelledError:
+                break
+            except Exception:
+                # Ignore transient errors during page navigation or modal transitions
+                continue
+
+    def _start_preview_loop(self) -> None:
+        if self._run_ctx is None:
+            return
+        if self._preview_task is not None and not self._preview_task.done():
+            return
+        self._preview_task = asyncio.create_task(self._preview_loop())
+
+    async def _stop_preview_loop(self) -> None:
+        if self._preview_task is not None:
+            self._preview_task.cancel()
+            try:
+                await self._preview_task
+            except BaseException:
+                pass
+            self._preview_task = None
 
     async def start(self) -> Page:
         self._pw = await async_playwright().start()
@@ -55,9 +102,11 @@ class BrowserSession:
             viewport={"width": 1280, "height": 840},
         )
         self.page = self.context.pages[0] if self.context.pages else await self.context.new_page()
+        self._start_preview_loop()
         return self.page
 
     async def close(self) -> None:
+        await self._stop_preview_loop()
         if self.context is not None:
             try:
                 await self.context.close()
@@ -370,9 +419,11 @@ class L2BrowserCapability:
         *,
         ui_bridge: Any = None,
         check_aborted: Callable[[], None] | None = None,
+        run_ctx: Any = None,
     ) -> None:
         self._ui = ui_bridge
         self._check_aborted = check_aborted
+        self._run_ctx = run_ctx
 
     def create_session(
         self,
@@ -387,6 +438,7 @@ class L2BrowserCapability:
             headed=headed,
             ui_bridge=self._ui,
             check_aborted=self._check_aborted,
+            run_ctx=self._run_ctx,
         )
 
     @asynccontextmanager
