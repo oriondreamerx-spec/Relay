@@ -3,7 +3,7 @@ import Security
 
 enum RelayConfig {
     static let defaultURLString = "https://relay-two-alpha.vercel.app"
-    static let bundleName = "Dawn"
+    static let bundleName = "Nova"
     static let windowAutosaveName = "DawnMainWindow"
     static let localEnginePort = 8765
     static let darkBackground = NSColor(srgbRed: 0x1a / 255.0, green: 0x17 / 255.0, blue: 0x14 / 255.0, alpha: 1.0)

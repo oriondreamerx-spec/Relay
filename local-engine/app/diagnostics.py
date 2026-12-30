@@ -509,8 +509,8 @@ async def _check_l3_readonly() -> list[DiagnosticCheckItem]:
                 passed=False,
                 skipped=True,
                 duration_ms=_ms(t0),
-                detail="未检测到 Swift NativeGuiBridge（当前可能以纯 CLI 模式启动，非 Dawn.app 托管）",
-                suggestion="请通过 /Applications/Dawn.app 启动以激活 macOS L3 原生桥接服务",
+                detail="未检测到 Swift NativeGuiBridge（当前可能以纯 CLI 模式启动，非 Nova.app 托管）",
+                suggestion="请通过 /Applications/Nova.app 启动以激活 macOS L3 原生桥接服务",
             )
         )
         return results
@@ -670,7 +670,7 @@ async def _check_l3_interactive() -> list[DiagnosticCheckItem]:
                 passed=False,
                 skipped=True,
                 duration_ms=_ms(t0),
-                detail="需要通过 Dawn.app 运行并授予 macOS 辅助功能权限",
+                detail="需要通过 Nova.app 运行并授予 macOS 辅助功能权限",
             )
         )
         return results

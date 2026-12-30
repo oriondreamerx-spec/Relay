@@ -109,7 +109,11 @@ export function FoundationDiagnosticsPanel({
       body: JSON.stringify({ target }),
     });
     if (res.ok) {
-      onNotify("已打开 macOS 系统隐私设置页，授权后请点刷新");
+      onNotify(
+        target === "screen_recording"
+          ? "已打开系统「屏幕录制」设置，勾选 Nova 后请重启一次 Nova.app 生效"
+          : "已打开系统「辅助功能」设置，勾选 Nova 后点「刷新状态」即可生效"
+      );
     } else {
       onNotify(res.error || "无法打开系统隐私设置");
     }

@@ -192,6 +192,12 @@ final class NativeGuiBridge {
                 ? "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
                 : "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
             DispatchQueue.main.async {
+                if target == "screen_recording" {
+                    _ = CGRequestScreenCaptureAccess()
+                } else {
+                    let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+                    _ = AXIsProcessTrustedWithOptions(opts)
+                }
                 if let url = URL(string: uri) {
                     NSWorkspace.shared.open(url)
                 }

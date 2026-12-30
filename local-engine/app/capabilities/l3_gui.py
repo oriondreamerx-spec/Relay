@@ -60,7 +60,7 @@ class L3GuiCapability:
         base = self.base_url
         if not base:
             raise NativeBridgeUnavailableError(
-                "未检测到 macOS 原生桥接服务（DAWN_NATIVE_BRIDGE_URL 未注入），请在 Mac 版 Dawn 桌面端中运行"
+                "未检测到 macOS 原生桥接服务（DAWN_NATIVE_BRIDGE_URL 未注入），请在 Mac 版 Nova 桌面端中运行"
             )
         headers = {"Authorization": f"Bearer {self.token}"}
         # IMPORTANT: trust_env=False so loopback calls never route through macOS SOCKS/HTTP proxy
