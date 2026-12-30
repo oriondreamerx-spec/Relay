@@ -451,6 +451,53 @@ class CloudAIClient:
         finally:
             await client.close()
 
+    async def chat_multimodal_turn(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        image_base64: str | None = None,
+        mime_type: str = "image/jpeg",
+        tier: str = "smart",
+    ) -> str:
+        """Multi-turn helper attaching ONLY the latest visual frame when vision capability is configured."""
+        self._ensure_allowed()
+        if not image_base64 or not self.has_vision_capability():
+            return await self.chat_json_turn(messages, tier=tier)
+
+        provider, model, base_url, api_key = self._resolve_vision_runtime(
+            prefer_smart=(tier == "smart")
+        )
+        system_parts = [m["content"] for m in messages if m["role"] == "system"]
+        system_prompt = "\n".join(system_parts)
+        convo = "\n\n".join(
+            f"[{m['role'].upper()}]\n{m['content']}"
+            for m in messages
+            if m["role"] != "system"
+        )
+        prompt = (
+            f"{convo}\n\n"
+            "[LATEST_SCREENSHOT]\n"
+            "上方附带的是当前浏览器最新一帧实时截图。请结合截图画面与对话历史，输出下一步纯 JSON 工具调用。"
+        )
+        if provider == "gemini":
+            return await self._call_gemini_vision(
+                api_key=api_key,
+                model=model,
+                image_base64=image_base64,
+                mime_type=mime_type,
+                prompt=prompt,
+                system_prompt=system_prompt or None,
+            )
+        return await self._call_openai_compat_vision(
+            api_key=api_key,
+            base_url=base_url,
+            model=model,
+            image_base64=image_base64,
+            mime_type=mime_type,
+            prompt=prompt,
+            system_prompt=system_prompt or None,
+        )
+
     async def test_slot(self, slot: str) -> dict[str, Any]:
         started = time.perf_counter()
         try:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -9,7 +11,7 @@ from typing import Any
 
 from app.capabilities.ai_client import extract_json_text
 from app.capabilities.l1_files import verify_downloaded_file
-from app.capabilities.l2_browser import BrowserSession
+from app.capabilities.l2_browser import BrowserSession, PageObservation
 from app.config import expand_user_path, get_dawn_home
 from app.models import (
     AssertionItem,
@@ -289,15 +291,26 @@ PLAYBOOK_SYSTEM_PROMPT = """你是运行在「Dawn 本地技能运行时」中�
    {{"tool": "list_skill_files", "args": {{}}}}
 7. 查询本地主数据字典（~/.dawn/truth_catalog/）：
    {{"tool": "resolve_entity", "args": {{"csv_filename": "teachers.csv", "query": "张伟"}}}}
-8. L2 持久化浏览器操控（自动复用本机 Cookie，支持图形验证码抽屉闭环、一键人工接管与下载防假校验）：
+8. L2 持久化浏览器操控（自动复用本机 Cookie，支持视觉观察、动作后自动验证、多标签页管理、图形验证码抽屉闭环与人工接管）：
    - 打开网页（仅允许 http/https，默认无头模式，可设 headed: true 显示窗口）：
      {{"tool": "l2_open", "args": {{"url": "https://example.com", "headed": false}}}}
+   - 轻量观察当前页面实时状态（返回 URL、所有打开的标签页 tabs、可见弹窗 dialogs、文本摘要及可选自定义 probe_js 指标）：
+     {{"tool": "l2_observe", "args": {{"probe_js": null}}}}
    - 查看当前页面可见正文、可交互元素及推荐 CSS 选择器（也可传 frame_selector 查看 iframe 内部）：
      {{"tool": "l2_inspect_page", "args": {{"max_elements": 50, "include_text": true}}}}
    - 填写输入框并强制回读校验（如需填入本机加密保存的密码，请写占位符 "{{{{secret:密钥名}}}}"，严禁向用户索要明文密码）：
      {{"tool": "l2_fill", "args": {{"fields": {{"#username": "alice", "#password": "{{{{secret:password}}}}"}}, "url_contains": null}}}}
    - 前置断言并点击元素（可选 url_contains 防止点错页面）：
      {{"tool": "l2_click", "args": {{"selector": "#submit-btn", "url_contains": null, "wait_ms": 600}}}}
+   - 浏览器内视觉定位点击（当 DOM 选择器点不动或按钮无稳定选择器时使用，在浏览器内部点击，不抢系统鼠标）：
+     {{"tool": "l2_vision_click", "args": {{"target_description": "页面中央大播放按钮", "min_confidence": 0.8}}}}
+   - 标签页、键盘、滚动、刷新与等待（处理残留多标签页会话冲突、弹窗 ESC、滚动露出控件或等待进度推进）：
+     {{"tool": "l2_close_tab", "args": {{"tab_index": 0}}}}
+     {{"tool": "l2_switch_tab", "args": {{"tab_index": 0}}}}
+     {{"tool": "l2_press_key", "args": {{"key": "Escape"}}}}
+     {{"tool": "l2_scroll", "args": {{"delta_y": 500}}}}
+     {{"tool": "l2_reload", "args": {{}}}}
+     {{"tool": "l2_wait", "args": {{"seconds": 3}}}}
    - 处理登录图形验证码（自动截图推送右侧抽屉由用户输入，支持换一张或一键切出浏览器人工接管）：
      {{"tool": "l2_captcha_or_takeover", "args": {{"image_selector": "#captcha-img", "input_selector": "#captcha-input", "submit_selector": "#login-btn", "logged_in_selector": "#dashboard", "refresh_selector": null}}}}
    - 直接弹出可见浏览器窗口由用户人工登录/扫码/过复杂验证（完成后自动继续）：
@@ -313,17 +326,101 @@ PLAYBOOK_SYSTEM_PROMPT = """你是运行在「Dawn 本地技能运行时」中�
    {{"tool": "l3_ax_tree", "args": {{"max_depth": 3}}}}
    {{"tool": "l3_smart_click", "args": {{"app_name": "Notes", "ax_match": {{}}, "vision_desc": "..."}}}}
    {{"tool": "l3_paste_text", "args": {{"text": "中文文本"}}}}
-12. 任务完成并交付结果：
+12. 记录已验证有效的实战经验到本技能持久记忆（memory.json，跨次运行生效）：
+   {{"tool": "record_memory", "args": {{"category": "playbook_win", "symptom": "什么现象", "root_cause": "原因", "action_hint": "已验证有效的打法"}}}}
+13. 任务完成并交付结果：
    {{"tool": "finish", "args": {{"summary": "简明扼要的完成总结", "preview_blocks": [{{"label": "标题", "value": "核心结果"}}], "assertions": [{{"id": "done", "label": "已完成核心核对", "passed": true, "hard_block": false}}]}}}}
 
-安全与执行规则：
+安全与执行规则（OAV 观察-决策-验证闭环）：
 - 仅在用户主目录（~）或当前技能目录内读写文件；浏览器仅允许访问 http/https 网址。
-- 操作网页时，先 `l2_open` 再 `l2_inspect_page` 获取真实选择器，切勿盲猜不存在的 selector；遇到图形验证码用 `l2_captcha_or_takeover`，遇到扫码/滑块/复杂验证立即用 `l2_manual_takeover` 交给用户接管。
-- 严格遵循《技能说明书》的步骤和校验标准；若无需工具即可直接得出可靠结果，也可整理清晰内容后直接调用 `finish`。
-- 每轮只输出一个合法 JSON 对象。"""
+- 网页执行遵循「先观察 → 做动作 → 看系统回报的验证结果」：如果某个动作返回 `changed: false`（未引起页面状态变化），**不要原地傻重试同一个动作**，请结合截图、弹窗和 `tabs` 诊断原因并换打法（例如改用 `l2_vision_click`、`l2_close_tab`、`l2_scroll` 或 `l2_manual_takeover`）。
+- 遇到图形验证码用 `l2_captcha_or_takeover`，遇到扫码/滑块/复杂人机验证立即用 `l2_manual_takeover` 交给用户接管，严禁猜测或尝试绕过验证码。
+- 严格遵循《技能说明书》的规则与历史持久记忆；每轮只输出一个合法 JSON 对象。"""
 
 
 _SECRET_TOKEN_RE = re.compile(r"\{\{\s*secret:([a-zA-Z0-9_.\-]+)\s*\}\}")
+_STATE_CHANGING_L2_TOOLS = {
+    "l2_open",
+    "l2_click",
+    "l2_vision_click",
+    "l2_fill",
+    "l2_close_tab",
+    "l2_switch_tab",
+    "l2_press_key",
+    "l2_scroll",
+    "l2_reload",
+}
+
+
+def _text_fingerprint(text: str) -> str:
+    return hashlib.sha1((text or "").encode("utf-8", errors="ignore")).hexdigest()[:12]
+
+
+def _diff_observations(before: PageObservation, after: PageObservation) -> dict[str, Any]:
+    url_changed = before.url != after.url
+    title_changed = before.title != after.title
+    tabs_delta = len(after.tabs) - len(before.tabs)
+    dialogs_changed = before.dialogs != after.dialogs
+    text_changed = _text_fingerprint(before.text_excerpt) != _text_fingerprint(after.text_excerpt)
+    changed = url_changed or title_changed or (tabs_delta != 0) or dialogs_changed or text_changed
+    return {
+        "changed": changed,
+        "url_changed": url_changed,
+        "after_url": after.url,
+        "title_changed": title_changed,
+        "tabs_count": len(after.tabs),
+        "tabs_delta": tabs_delta,
+        "dialogs_changed": dialogs_changed,
+        "dialogs_after": after.dialogs[:3],
+        "text_changed": text_changed,
+    }
+
+
+def compact_playbook_messages(
+    messages: list[dict[str, str]],
+    *,
+    max_messages: int = 18,
+    keep_recent: int = 10,
+) -> list[dict[str, str]]:
+    """Sliding-window context compaction so long Playbook runs never overflow token budgets."""
+    if len(messages) <= max_messages:
+        return messages
+    head = messages[:2]  # system prompt + initial user_brief
+    tail = messages[-keep_recent:]
+    middle = messages[2:-keep_recent]
+    if not middle:
+        return messages
+
+    summary_lines: list[str] = ["[历史轮次摘要 — 以下早期步骤已折叠以节省上下文]"]
+    step_idx = 0
+    for msg in middle:
+        role = msg.get("role", "")
+        content = str(msg.get("content") or "").strip()
+        if content.startswith("[历史轮次摘要"):
+            # Preserve prior compacted summary lines (bounded)
+            prev_lines = [ln for ln in content.splitlines()[1:] if ln.strip()]
+            summary_lines.extend(prev_lines[-20:])
+            continue
+        if role == "assistant":
+            step_idx += 1
+            try:
+                obj = json.loads(content)
+                tool = obj.get("tool", "unknown")
+                args_preview = json.dumps(obj.get("args") or {}, ensure_ascii=False)[:100]
+                summary_lines.append(f"- 调用 `{tool}` ({args_preview})")
+            except Exception:
+                summary_lines.append(f"- 决策：{content[:100]}")
+        elif role == "user":
+            first_line = content.splitlines()[0][:140] if content else ""
+            if first_line:
+                summary_lines.append(f"  ↳ 结果：{first_line}")
+
+    # Keep summary concise
+    if len(summary_lines) > 36:
+        summary_lines = [summary_lines[0], "...(更早步骤略)..."] + summary_lines[-34:]
+
+    compacted_msg = {"role": "user", "content": "\n".join(summary_lines)}
+    return [*head, compacted_msg, *tail]
 
 
 class GenericPlaybookExecutor(BaseSkillExecutor):
@@ -370,14 +467,43 @@ class GenericPlaybookExecutor(BaseSkillExecutor):
         reviewed_already = False
         browser_holder: dict[str, BrowserSession | None] = {"session": None}
 
-        max_turns = 16
+        raw_max_turns = params.get("max_turns") or self.manifest.get("max_turns") or 60
+        try:
+            max_turns = max(8, min(int(raw_max_turns), 120))
+        except Exception:
+            max_turns = 60
+
+        consecutive_no_change = 0
         try:
             for turn in range(1, max_turns + 1):
                 ctx.check_aborted()
                 step_id = f"turn_{turn}"
                 await ctx.ui.step(step_id, f"智能编排第 {turn} 步规划中...", "running")
 
-                raw = await ctx.llm.chat_json_turn(messages, tier="smart")
+                # Sliding-window context compaction for long-horizon tasks
+                messages = compact_playbook_messages(messages, max_messages=18, keep_recent=10)
+
+                # Attach latest live browser screenshot when browser is active and vision slot is available
+                latest_img_b64: str | None = None
+                active_sess = browser_holder.get("session")
+                if (
+                    active_sess is not None
+                    and active_sess.page is not None
+                    and not active_sess.page.is_closed()
+                    and ctx.llm.has_vision_capability()
+                ):
+                    try:
+                        raw_jpg = await active_sess.page.screenshot(type="jpeg", quality=55, timeout=3000)
+                        latest_img_b64 = base64.b64encode(raw_jpg).decode("ascii")
+                    except Exception:
+                        latest_img_b64 = None
+
+                raw = await ctx.llm.chat_multimodal_turn(
+                    messages,
+                    image_base64=latest_img_b64,
+                    mime_type="image/jpeg",
+                    tier="smart",
+                )
                 try:
                     action_obj = json.loads(extract_json_text(raw))
                     tool_name = str(action_obj.get("tool") or "").strip()
@@ -445,8 +571,21 @@ class GenericPlaybookExecutor(BaseSkillExecutor):
                         preview_blocks=preview_blocks,
                     )
 
-                # Dispatch tool execution safely
+                # Dispatch tool execution safely with automatic pre/post observation on state-changing L2 tools
                 await ctx.ui.step(step_id, f"执行工具：{tool_name}", "running")
+                before_obs: PageObservation | None = None
+                active_sess = browser_holder.get("session")
+                if (
+                    tool_name in _STATE_CHANGING_L2_TOOLS
+                    and active_sess is not None
+                    and active_sess.page is not None
+                    and not active_sess.page.is_closed()
+                ):
+                    try:
+                        before_obs = await active_sess.observe(active_sess.page, include_screenshot=False)
+                    except Exception:
+                        before_obs = None
+
                 tool_obs, new_file, did_review = await self._execute_tool(
                     ctx,
                     tool_name,
@@ -460,12 +599,59 @@ class GenericPlaybookExecutor(BaseSkillExecutor):
                 if did_review:
                     reviewed_already = True
 
+                # Post-action verification for state-changing L2 actions
+                verify_note = ""
+                active_sess = browser_holder.get("session")
+                if (
+                    before_obs is not None
+                    and tool_name in _STATE_CHANGING_L2_TOOLS
+                    and active_sess is not None
+                    and active_sess.page is not None
+                    and not active_sess.page.is_closed()
+                ):
+                    try:
+                        after_obs = await active_sess.observe(active_sess.page, include_screenshot=False)
+                        diff = _diff_observations(before_obs, after_obs)
+                        if diff["changed"]:
+                            consecutive_no_change = 0
+                        else:
+                            consecutive_no_change += 1
+                        verify_note = f"\n[动作后自动验证] {json.dumps(diff, ensure_ascii=False)}"
+                        if consecutive_no_change >= 2:
+                            verify_note += (
+                                "\n⚠️ 提醒：连续 2 次动作均未引起页面状态变化！"
+                                "请勿原地重复相同动作，请结合最新截图、tabs 与 dialogs 诊断根因并换打法"
+                                "（如改用 l2_vision_click、l2_close_tab、l2_scroll 或 l2_manual_takeover）。"
+                            )
+                        if getattr(ctx, "trace", None) is not None:
+                            ctx.trace.record(
+                                "oav_result",
+                                {
+                                    "goal": f"playbook:{tool_name}",
+                                    "ok": bool(diff["changed"]),
+                                    "used_strategy": tool_name,
+                                    "attempts": [{"strategy": tool_name, "ok": bool(diff["changed"])}],
+                                    "verification": diff,
+                                },
+                            )
+                    except Exception:
+                        pass
+                elif getattr(ctx, "trace", None) is not None:
+                    ctx.trace.record(
+                        "playbook_tool",
+                        {
+                            "turn": turn,
+                            "tool": tool_name,
+                            "ok": not tool_obs.startswith("工具执行"),
+                        },
+                    )
+
                 await ctx.ui.step(step_id, f"工具完成：{tool_name}", "done", detail=tool_obs[:160])
                 messages.append({"role": "assistant", "content": json.dumps(action_obj, ensure_ascii=False)})
                 messages.append(
                     {
                         "role": "user",
-                        "content": f"工具 `{tool_name}` 返回结果：\n{tool_obs[:6000]}\n请继续下一步，若已完成请调用 `finish`。",
+                        "content": f"工具 `{tool_name}` 返回结果：\n{tool_obs[:5500]}{verify_note}\n请继续下一步，若已完成请调用 `finish`。",
                     }
                 )
 
@@ -661,6 +847,128 @@ class GenericPlaybookExecutor(BaseSkillExecutor):
                     },
                     ensure_ascii=False,
                 ), None, False
+
+            if tool_name == "l2_observe":
+                sess = holder.get("session")
+                if sess is None or sess.page is None:
+                    return "工具执行失败：尚未打开网页，请先调用 l2_open 打开目标网址。", None, False
+                obs = await sess.observe(
+                    sess.page,
+                    include_screenshot=False,
+                    probe_js=str(args["probe_js"]) if args.get("probe_js") else None,
+                )
+                return json.dumps(obs.to_dict(include_screenshot=False), ensure_ascii=False)[:6000], None, False
+
+            if tool_name == "l2_vision_click":
+                sess = holder.get("session")
+                if sess is None or sess.page is None:
+                    return "工具执行失败：尚未打开网页，请先调用 l2_open 打开目标网址。", None, False
+                target_desc = str(args.get("target_description") or "").strip()
+                if not target_desc:
+                    return "工具执行失败：l2_vision_click 需要提供 target_description。", None, False
+                loc = await sess.vision_click(
+                    target_desc,
+                    page=sess.page,
+                    min_confidence=float(args.get("min_confidence", 0.80)),
+                )
+                return json.dumps(
+                    {
+                        "ok": True,
+                        "vision": loc.model_dump(),
+                        "url": sess.page.url,
+                    },
+                    ensure_ascii=False,
+                ), None, False
+
+            if tool_name == "l2_close_tab":
+                sess = holder.get("session")
+                if sess is None or sess.context is None:
+                    return "工具执行失败：尚未打开浏览器会话。", None, False
+                open_pages = [t for t in sess.context.pages if not t.is_closed()]
+                if len(open_pages) <= 1:
+                    return json.dumps({"ok": False, "reason": "仅剩 1 个标签页，拒绝关闭"}, ensure_ascii=False), None, False
+                raw_idx = args.get("tab_index")
+                if raw_idx is not None and 0 <= int(raw_idx) < len(sess.context.pages):
+                    target = sess.context.pages[int(raw_idx)]
+                else:
+                    non_active = [t for t in open_pages if t != sess.page]
+                    target = non_active[0] if non_active else open_pages[0]
+                if not target.is_closed():
+                    await target.close()
+                if target == sess.page:
+                    remaining = [t for t in sess.context.pages if not t.is_closed()]
+                    if remaining:
+                        sess.page = remaining[0]
+                        await sess.page.bring_to_front()
+                return json.dumps(
+                    {"ok": True, "remaining_tabs": len([t for t in sess.context.pages if not t.is_closed()])},
+                    ensure_ascii=False,
+                ), None, False
+
+            if tool_name == "l2_switch_tab":
+                sess = holder.get("session")
+                if sess is None or sess.context is None:
+                    return "工具执行失败：尚未打开浏览器会话。", None, False
+                idx = int(args.get("tab_index", 0))
+                if not (0 <= idx < len(sess.context.pages)):
+                    return f"工具执行失败：标签页索引越界（{idx}）。", None, False
+                target = sess.context.pages[idx]
+                if target.is_closed():
+                    return "工具执行失败：目标标签页已关闭。", None, False
+                sess.page = target
+                await target.bring_to_front()
+                return json.dumps(
+                    {"ok": True, "url": target.url, "title": await target.title()},
+                    ensure_ascii=False,
+                ), None, False
+
+            if tool_name == "l2_press_key":
+                sess = holder.get("session")
+                if sess is None or sess.page is None:
+                    return "工具执行失败：尚未打开网页。", None, False
+                key = str(args.get("key") or "Escape").strip()
+                await sess.page.keyboard.press(key)
+                return json.dumps({"ok": True, "key": key}, ensure_ascii=False), None, False
+
+            if tool_name == "l2_scroll":
+                sess = holder.get("session")
+                if sess is None or sess.page is None:
+                    return "工具执行失败：尚未打开网页。", None, False
+                delta_y = max(-2500, min(2500, int(args.get("delta_y", 500))))
+                await sess.page.mouse.wheel(0, delta_y)
+                return json.dumps({"ok": True, "delta_y": delta_y}, ensure_ascii=False), None, False
+
+            if tool_name == "l2_reload":
+                sess = holder.get("session")
+                if sess is None or sess.page is None:
+                    return "工具执行失败：尚未打开网页。", None, False
+                await sess.page.reload(wait_until="domcontentloaded")
+                return json.dumps(
+                    {"ok": True, "url": sess.page.url, "title": await sess.page.title()},
+                    ensure_ascii=False,
+                ), None, False
+
+            if tool_name == "l2_wait":
+                secs = max(0.5, min(float(args.get("seconds", 2.0)), 15.0))
+                await ctx.interruptible_sleep(secs)
+                return json.dumps({"ok": True, "waited_seconds": secs}, ensure_ascii=False), None, False
+
+            if tool_name == "record_memory":
+                hint = str(args.get("action_hint") or "").strip()
+                if not hint:
+                    return "工具执行失败：record_memory 需要提供 action_hint。", None, False
+                cat = str(args.get("category") or "playbook_win")
+                if cat not in ("playbook_win", "known_pitfall", "site_quirk", "selector_hint"):
+                    cat = "playbook_win"
+                entry = ctx.memory.record(
+                    category=cat,  # type: ignore[arg-type]
+                    symptom=str(args.get("symptom") or ""),
+                    root_cause=str(args.get("root_cause") or ""),
+                    action_hint=hint,
+                    confidence=0.80,
+                    source="runtime_oav",
+                )
+                return json.dumps({"ok": True, "memory_id": entry.id}, ensure_ascii=False), None, False
 
             if tool_name == "l2_inspect_page":
                 sess = holder.get("session")
