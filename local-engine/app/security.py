@@ -95,27 +95,42 @@ class LocalSecretVault:
                 pass
             raise
 
-    def set_secret(self, skill_id: str, key: str, value: str) -> None:
+    def set_secret(self, namespace: str, key: str, value: str) -> None:
         with _LOCK:
             data = self._read_all_unlocked()
-            bucket = data.setdefault(skill_id, {})
+            bucket = data.setdefault(namespace, {})
             bucket[key] = value
             self._write_all_unlocked(data)
 
-    def get_secret(self, skill_id: str, key: str) -> str | None:
+    def get_secret(self, namespace: str, key: str) -> str | None:
         with _LOCK:
             data = self._read_all_unlocked()
-            val = data.get(skill_id, {}).get(key)
+            val = data.get(namespace, {}).get(key)
             return str(val) if val is not None and str(val) != "" else None
 
-    def has_secret(self, skill_id: str, key: str) -> bool:
-        return self.get_secret(skill_id, key) is not None
+    def has_secret(self, namespace: str, key: str) -> bool:
+        return self.get_secret(namespace, key) is not None
 
-    def delete_secret(self, skill_id: str, key: str) -> None:
+    def list_keys(self, namespace: str) -> list[str]:
         with _LOCK:
             data = self._read_all_unlocked()
-            if skill_id in data and key in data[skill_id]:
-                del data[skill_id][key]
+            bucket = data.get(namespace, {})
+            if not isinstance(bucket, dict):
+                return []
+            return [str(k) for k, v in bucket.items() if v is not None and str(v) != ""]
+
+    def delete_secret(self, namespace: str, key: str) -> None:
+        with _LOCK:
+            data = self._read_all_unlocked()
+            if namespace in data and key in data[namespace]:
+                del data[namespace][key]
+                self._write_all_unlocked(data)
+
+    def delete_namespace(self, namespace: str) -> None:
+        with _LOCK:
+            data = self._read_all_unlocked()
+            if namespace in data:
+                del data[namespace]
                 self._write_all_unlocked(data)
 
 

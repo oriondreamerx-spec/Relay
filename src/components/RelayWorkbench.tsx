@@ -119,15 +119,23 @@ export function RelayWorkbench() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<"models" | "account">("models");
   const [skillDrawerOpen, setSkillDrawerOpen] = useState(false);
+  const [skillDrawerTab, setSkillDrawerTab] = useState<
+    "run" | "import" | "diagnostics"
+  >("run");
+  const [skillDrawerSkillId, setSkillDrawerSkillId] = useState<string | null>(
+    null
+  );
+  const [skillDroppedPaths, setSkillDroppedPaths] = useState<string[]>([]);
   const [authorizedSkills, setAuthorizedSkills] = useState<AuthorizedSkill[]>([]);
   const [shortcutSettings, setShortcutSettings] = useState<ShortcutSettings>(
     DEFAULT_SHORTCUT_SETTINGS
   );
 
-  const localBridge = useLocalBridge(authorizedSkills.length > 0);
-  const hasGradesSkill = authorizedSkills.some(
-    (s) => s.skill_id === "batch_download_grades"
-  );
+  const localBridge = useLocalBridge(true);
+  const showSkillEntry =
+    (localBridge.connected && localBridge.authValid) ||
+    authorizedSkills.length > 0 ||
+    localBridge.isNativeInjected;
   const [reminderSettings, setReminderSettings] = useState<ReminderSettings>(
     DEFAULT_REMINDER_SETTINGS
   );
@@ -1028,14 +1036,17 @@ export function RelayWorkbench() {
                 <span>周报沉淀</span>
               </button>
 
-              {/* 技能手札（仅对 user_skills 授权账户可见） */}
-              {authorizedSkills.length > 0 && (
+              {/* 技能手札（本机引擎在线或存在授权技能时展示） */}
+              {showSkillEntry && (
                 <button
                   type="button"
-                  onClick={() => setSkillDrawerOpen(true)}
+                  onClick={() => {
+                    setSkillDrawerTab("run");
+                    setSkillDrawerOpen(true);
+                  }}
                   title={
                     localBridge.connected && localBridge.authValid
-                      ? "技能手札（本机引擎在线）"
+                      ? "技能手札（本机引擎 L1/L2/L3 在线）"
                       : "技能手札（需 Mac 桌面端本地引擎）"
                   }
                   className="h-[34px] px-3 rounded-full bg-white/85 hover:bg-white border border-[rgba(31,28,24,0.07)] text-[12px] font-medium text-[#4E4A45] hover:text-[#1F1C18] flex items-center gap-1.5 transition-all cursor-pointer"
@@ -1220,9 +1231,35 @@ export function RelayWorkbench() {
             setSettingsTab(tab ?? "models");
             setSettingsOpen(true);
           }}
-          hasAuthorizedGradesSkill={hasGradesSkill}
           localBridgeReady={localBridge.connected && localBridge.authValid}
-          onOpenSkillDrawer={() => setSkillDrawerOpen(true)}
+          localSkills={localBridge.localSkills}
+          pendingDisambiguate={localBridge.pendingDisambiguate}
+          lastEmergencyStop={localBridge.lastEmergencyStop}
+          onSubmitDisambiguate={(runId, val, label) => {
+            void localBridge.submitDisambiguate(runId, val, label);
+          }}
+          onDismissEmergencyStop={() => localBridge.clearEmergencyStopBanner()}
+          onFilesDropped={(paths) => {
+            void localBridge.matchDroppedPaths(paths).then((matched) => {
+              const bestSkillId = matched?.matches?.[0]?.skill_id ?? null;
+              setSkillDroppedPaths(paths);
+              setSkillDrawerSkillId(bestSkillId);
+              setSkillDrawerTab(bestSkillId ? "run" : "import");
+              setSkillDrawerOpen(true);
+              if (bestSkillId) {
+                notify(
+                  `已匹配技能「${matched?.matches?.[0]?.name}」，并载入 ${paths.length} 个文件`
+                );
+              } else {
+                notify(`已捕获 ${paths.length} 个本地文件，可在技能手札选择或导入适配技能`);
+              }
+            });
+          }}
+          onOpenSkillDrawer={(skillId) => {
+            if (skillId) setSkillDrawerSkillId(skillId);
+            setSkillDrawerTab("run");
+            setSkillDrawerOpen(true);
+          }}
           onNotify={notify}
         />
 
@@ -1291,28 +1328,34 @@ export function RelayWorkbench() {
         <SettingsDrawer
           open={settingsOpen}
           initialTab={settingsTab}
-          bridge={authorizedSkills.length > 0 ? localBridge : undefined}
+          bridge={localBridge}
+          onOpenDiagnostics={() => {
+            setSettingsOpen(false);
+            setSkillDrawerTab("diagnostics");
+            setSkillDrawerOpen(true);
+          }}
           onClose={() => setSettingsOpen(false)}
           onSaved={() => void fetchWorkspace()}
           onLogout={handleLogout}
           onNotify={notify}
         />
 
-        {/* Local High-Precision Skill Execution & Verification Drawer */}
-        {authorizedSkills.length > 0 && (
-          <SkillDrawer
-            open={skillDrawerOpen}
-            authorizedSkills={authorizedSkills}
-            bridge={localBridge}
-            onClose={() => setSkillDrawerOpen(false)}
-            onOpenSettings={(tab) => {
-              setSettingsTab(tab ?? "account");
-              setSettingsOpen(true);
-            }}
-            onLoggedCompletion={fetchWorkspace}
-            onNotify={notify}
-          />
-        )}
+        {/* Generic Schema-Driven Local Skill Runtime Drawer */}
+        <SkillDrawer
+          open={skillDrawerOpen}
+          initialSkillId={skillDrawerSkillId}
+          initialDroppedPaths={skillDroppedPaths}
+          initialTab={skillDrawerTab}
+          authorizedSkills={authorizedSkills}
+          bridge={localBridge}
+          onClose={() => setSkillDrawerOpen(false)}
+          onOpenSettings={(tab) => {
+            setSettingsTab(tab ?? "account");
+            setSettingsOpen(true);
+          }}
+          onLoggedCompletion={fetchWorkspace}
+          onNotify={notify}
+        />
       </div>
 
       {/* Floating Mini Pill Toast */}

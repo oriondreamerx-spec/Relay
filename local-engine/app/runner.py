@@ -1,4 +1,4 @@
-"""Task runner, WebSocket event broadcaster, captcha waiter, and abort controller."""
+"""Universal Skill Run Manager: concurrency lock, WS broadcast, human-in-the-loop futures, & 50ms E-Stop."""
 
 from __future__ import annotations
 
@@ -6,17 +6,27 @@ import asyncio
 import datetime
 import uuid
 from collections import OrderedDict
-from typing import Any, Callable, Coroutine
+from pathlib import Path
+from typing import Any
 
 from fastapi import WebSocket
 
+from app.capabilities.l3_gui import EmergencyStopTriggeredError, L3GuiCapability
 from app.models import (
     AssertionItem,
-    FileVerifiedItem,
+    DiffItem,
+    DisambiguateOption,
+    EditableSoftField,
+    OutputFileItem,
     PendingCaptcha,
+    PendingDisambiguate,
+    PendingReview,
+    PreviewBlock,
     RunSnapshot,
+    SkillResult,
     StepState,
 )
+from app.sdk import BaseSkillExecutor, SkillContext
 
 
 def _utc_now_iso() -> str:
@@ -24,28 +34,40 @@ def _utc_now_iso() -> str:
 
 
 class RunAbortedError(Exception):
-    """Raised internally when a run is aborted by user action."""
+    """Raised internally when a run is aborted by user action or emergency stop."""
+
+    def __init__(self, message: str, *, emergency_stop: bool = False) -> None:
+        super().__init__(message)
+        self.emergency_stop = emergency_stop
 
 
 class RunContext:
     def __init__(
         self,
+        *,
         run_id: str,
         skill_id: str,
+        skill_name: str,
         params: dict[str, Any],
         manager: "RunManager",
     ) -> None:
         self.run_id = run_id
         self.skill_id = skill_id
+        self.skill_name = skill_name
         self.params = params
         self._manager = manager
         self.abort_event = asyncio.Event()
+        self.emergency_stopped = False
+
         self._captcha_future: asyncio.Future[dict[str, Any]] | None = None
         self._manual_future: asyncio.Future[dict[str, Any]] | None = None
+        self._disambiguate_future: asyncio.Future[dict[str, Any]] | None = None
+        self._review_future: asyncio.Future[dict[str, Any]] | None = None
 
         self.snapshot = RunSnapshot(
             run_id=run_id,
             skill_id=skill_id,
+            skill_name=skill_name,
             status="running",
             started_at=_utc_now_iso(),
             params=params,
@@ -53,14 +75,17 @@ class RunContext:
 
     def check_aborted(self) -> None:
         if self.abort_event.is_set():
-            raise RunAbortedError("用户已中止本次任务")
+            raise RunAbortedError(
+                "已触发 50ms 物理急停，任务立即中止" if self.emergency_stopped else "用户已中止本次任务",
+                emergency_stop=self.emergency_stopped,
+            )
 
     async def interruptible_sleep(self, seconds: float) -> None:
         if seconds <= 0:
             return
         try:
             await asyncio.wait_for(self.abort_event.wait(), timeout=seconds)
-            raise RunAbortedError("用户已中止本次任务")
+            self.check_aborted()
         except asyncio.TimeoutError:
             return
 
@@ -70,6 +95,7 @@ class RunContext:
                 "type": "run_started",
                 "run_id": self.run_id,
                 "skill_id": self.skill_id,
+                "skill_name": self.skill_name,
                 "timestamp": self.snapshot.started_at,
             }
         )
@@ -111,6 +137,31 @@ class RunContext:
             }
         )
 
+    async def _wait_with_abort(
+        self,
+        fut: asyncio.Future[dict[str, Any]],
+        *,
+        timeout: float,
+        timeout_msg: str,
+    ) -> dict[str, Any]:
+        abort_task = asyncio.create_task(self.abort_event.wait())
+        try:
+            done, pending = await asyncio.wait(
+                {fut, abort_task},
+                timeout=timeout,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            for p in pending:
+                p.cancel()
+            if self.abort_event.is_set():
+                self.check_aborted()
+            if not done:
+                raise TimeoutError(timeout_msg)
+            return fut.result()
+        finally:
+            if not abort_task.done():
+                abort_task.cancel()
+
     async def request_captcha(
         self,
         image_base64: str,
@@ -128,7 +179,6 @@ class RunContext:
             attempt=attempt,
             hint=hint,
         )
-
         await self._manager.broadcast(
             {
                 "type": "captcha_required",
@@ -138,28 +188,20 @@ class RunContext:
                 "hint": hint,
             }
         )
-
-        abort_task = asyncio.create_task(self.abort_event.wait())
         try:
-            done, pending = await asyncio.wait(
-                {fut, abort_task},
+            return await self._wait_with_abort(
+                fut,
                 timeout=timeout,
-                return_when=asyncio.FIRST_COMPLETED,
+                timeout_msg="等待图形验证码超时（180 秒）",
             )
-            for p in pending:
-                p.cancel()
-            if self.abort_event.is_set():
-                raise RunAbortedError("用户在等待验证码时中止了任务")
-            if not done:
-                raise TimeoutError("等待用户输入图形验证码超时（180 秒），请重新启动")
-            return fut.result()
         finally:
             self._captcha_future = None
             self.snapshot.pending_captcha = None
 
     async def request_manual_takeover(
         self,
-        message: str = "已在桌面弹出教务系统浏览器窗口，请完成登录后点击下方「我已完成登录」",
+        message: str = "已在桌面弹出浏览器窗口，请完成登录后点击「我已完成登录」",
+        *,
         timeout: float = 300.0,
     ) -> dict[str, Any]:
         self.check_aborted()
@@ -169,7 +211,6 @@ class RunContext:
         self.snapshot.pending_captcha = None
         self.snapshot.manual_takeover_active = True
         self.snapshot.manual_takeover_message = message
-
         await self._manager.broadcast(
             {
                 "type": "manual_takeover_active",
@@ -177,25 +218,98 @@ class RunContext:
                 "message": message,
             }
         )
-
-        abort_task = asyncio.create_task(self.abort_event.wait())
         try:
-            done, pending = await asyncio.wait(
-                {fut, abort_task},
+            return await self._wait_with_abort(
+                fut,
                 timeout=timeout,
-                return_when=asyncio.FIRST_COMPLETED,
+                timeout_msg="等待手动接管登录超时（300 秒）",
             )
-            for p in pending:
-                p.cancel()
-            if self.abort_event.is_set():
-                raise RunAbortedError("用户在手动登录等待期间中止了任务")
-            if not done:
-                raise TimeoutError("等待手动登录完成超时（300 秒）")
-            return fut.result()
         finally:
             self._manual_future = None
             self.snapshot.manual_takeover_active = False
             self.snapshot.manual_takeover_message = ""
+
+    async def request_disambiguate(
+        self,
+        *,
+        field: str,
+        question: str,
+        options: list[DisambiguateOption],
+        timeout: float = 180.0,
+    ) -> dict[str, Any]:
+        self.check_aborted()
+        loop = asyncio.get_running_loop()
+        fut: asyncio.Future[dict[str, Any]] = loop.create_future()
+        self._disambiguate_future = fut
+        pending = PendingDisambiguate(field=field, question=question, options=options[:3])
+        self.snapshot.pending_disambiguate = pending
+        await self._manager.broadcast(
+            {
+                "type": "disambiguate_required",
+                "run_id": self.run_id,
+                "skill_id": self.skill_id,
+                "field": field,
+                "question": question,
+                "options": [o.model_dump() for o in options[:3]],
+            }
+        )
+        try:
+            return await self._wait_with_abort(
+                fut,
+                timeout=timeout,
+                timeout_msg="等待一秒消歧选择超时（180 秒）",
+            )
+        finally:
+            self._disambiguate_future = None
+            self.snapshot.pending_disambiguate = None
+
+    async def request_human_review(
+        self,
+        *,
+        assertions: list[AssertionItem],
+        preview_blocks: list[PreviewBlock],
+        diffs: list[DiffItem],
+        editable_soft_fields: list[EditableSoftField],
+        timeout: float = 600.0,
+    ) -> dict[str, Any]:
+        self.check_aborted()
+        loop = asyncio.get_running_loop()
+        fut: asyncio.Future[dict[str, Any]] = loop.create_future()
+        self._review_future = fut
+
+        blocked = [a.label for a in assertions if a.hard_block and not a.passed]
+        review = PendingReview(
+            assertions=assertions,
+            preview_blocks=preview_blocks,
+            diffs=diffs,
+            editable_soft_fields=editable_soft_fields,
+            can_commit=len(blocked) == 0,
+            blocked_reasons=blocked,
+        )
+        self.snapshot.status = "awaiting_review"
+        self.snapshot.assertions = assertions
+        self.snapshot.preview_blocks = preview_blocks
+        self.snapshot.diffs = diffs
+        self.snapshot.pending_review = review
+
+        await self._manager.broadcast(
+            {
+                "type": "review_ready",
+                "run_id": self.run_id,
+                "review": review.model_dump(),
+            }
+        )
+        try:
+            result = await self._wait_with_abort(
+                fut,
+                timeout=timeout,
+                timeout_msg="等待人工红线过目确认超时（600 秒）",
+            )
+            self.snapshot.status = "running"
+            return result
+        finally:
+            self._review_future = None
+            self.snapshot.pending_review = None
 
     def submit_captcha_response(self, payload: dict[str, Any]) -> bool:
         action = payload.get("action", "submit")
@@ -204,20 +318,41 @@ class RunContext:
                 self._manual_future.set_result(payload)
                 return True
             return False
-
         if self._captcha_future and not self._captcha_future.done():
             self._captcha_future.set_result(payload)
             return True
         return False
 
-    def trigger_abort(self) -> None:
-        self.abort_event.set()
-        if self._captcha_future and not self._captcha_future.done():
-            self._captcha_future.cancel()
-        if self._manual_future and not self._manual_future.done():
-            self._manual_future.cancel()
+    def submit_disambiguate_response(self, payload: dict[str, Any]) -> bool:
+        if self._disambiguate_future and not self._disambiguate_future.done():
+            self._disambiguate_future.set_result(payload)
+            return True
+        return False
 
-    async def emit_file_verified(self, item: FileVerifiedItem) -> None:
+    def submit_review_commit(self, payload: dict[str, Any]) -> tuple[bool, str | None]:
+        if not self._review_future or self._review_future.done():
+            return False, "当前任务未处于等待人工过目放行状态"
+        approved = bool(payload.get("approved", True))
+        if approved and self.snapshot.pending_review and not self.snapshot.pending_review.can_commit:
+            reasons = "；".join(self.snapshot.pending_review.blocked_reasons) or "存在未通过的硬性校验断言"
+            return False, f"红线拦截：{reasons}"
+        self._review_future.set_result(payload)
+        return True, None
+
+    def trigger_abort(self, *, emergency_stop: bool = False) -> None:
+        if emergency_stop:
+            self.emergency_stopped = True
+        self.abort_event.set()
+        for fut in (
+            self._captcha_future,
+            self._manual_future,
+            self._disambiguate_future,
+            self._review_future,
+        ):
+            if fut and not fut.done():
+                fut.cancel()
+
+    async def emit_file_verified(self, item: OutputFileItem) -> None:
         self.snapshot.items.append(item)
         await self._manager.broadcast(
             {
@@ -227,43 +362,48 @@ class RunContext:
             }
         )
 
-    async def emit_completed(
-        self,
-        *,
-        status: str,
-        output_dir: str,
-        summary: str,
-        assertions: list[AssertionItem],
-        error: str | None = None,
-    ) -> None:
-        self.snapshot.status = status  # type: ignore[assignment]
+    async def emit_completed(self, result: SkillResult) -> None:
+        self.snapshot.status = result.status
         self.snapshot.completed_at = _utc_now_iso()
-        self.snapshot.output_dir = output_dir
-        self.snapshot.summary = summary
-        self.snapshot.assertions = assertions
+        if result.output_dir:
+            self.snapshot.output_dir = result.output_dir
+        self.snapshot.summary = result.summary
+        if result.assertions:
+            self.snapshot.assertions = result.assertions
+        if result.preview_blocks:
+            self.snapshot.preview_blocks = result.preview_blocks
+        if result.diffs:
+            self.snapshot.diffs = result.diffs
+        if result.output_files:
+            # Merge without duplicates
+            existing_paths = {i.saved_path for i in self.snapshot.items}
+            for item in result.output_files:
+                if item.saved_path not in existing_paths:
+                    self.snapshot.items.append(item)
         self.snapshot.pending_captcha = None
+        self.snapshot.pending_disambiguate = None
+        self.snapshot.pending_review = None
         self.snapshot.manual_takeover_active = False
-        self.snapshot.error = error
+        self.snapshot.error = result.error
 
         await self._manager.broadcast(
             {
                 "type": "run_completed",
                 "run_id": self.run_id,
-                "status": status,
-                "output_dir": output_dir,
-                "summary": summary,
-                "assertions": [a.model_dump() for a in assertions],
+                "status": self.snapshot.status,
+                "output_dir": self.snapshot.output_dir,
+                "summary": self.snapshot.summary,
+                "assertions": [a.model_dump() for a in self.snapshot.assertions],
+                "preview_blocks": [p.model_dump() for p in self.snapshot.preview_blocks],
+                "diffs": [d.model_dump() for d in self.snapshot.diffs],
                 "items": [i.model_dump() for i in self.snapshot.items],
-                "error": error,
+                "error": self.snapshot.error,
             }
         )
 
 
-ExecutorFn = Callable[[RunContext], Coroutine[Any, Any, None]]
-
-
 class RunManager:
-    def __init__(self, max_history: int = 20) -> None:
+    def __init__(self, max_history: int = 30) -> None:
         self._max_history = max_history
         self._runs: OrderedDict[str, RunContext] = OrderedDict()
         self._active_run_id: str | None = None
@@ -300,22 +440,33 @@ class RunManager:
         if not self._active_run_id:
             return None
         ctx = self._runs.get(self._active_run_id)
-        if ctx and ctx.snapshot.status == "running":
+        if ctx and ctx.snapshot.status in ("running", "awaiting_review"):
             return ctx
         return None
 
     async def start_run(
         self,
+        *,
         skill_id: str,
+        skill_name: str,
+        skill_dir: Path,
+        manifest: dict[str, Any],
+        config: dict[str, Any],
         params: dict[str, Any],
-        executor: ExecutorFn,
+        executor: BaseSkillExecutor,
     ) -> RunContext:
         if self.get_active_run() is not None:
-            raise RuntimeError("已有本地浏览器任务正在执行，请等待完成或先中止当前任务")
+            raise RuntimeError("已有技能任务正在执行，请等待完成或先中止当前任务")
 
         run_id = f"run_{uuid.uuid4().hex[:12]}"
-        ctx = RunContext(run_id=run_id, skill_id=skill_id, params=params, manager=self)
-        self._runs[run_id] = ctx
+        run_ctx = RunContext(
+            run_id=run_id,
+            skill_id=skill_id,
+            skill_name=skill_name,
+            params=params,
+            manager=self,
+        )
+        self._runs[run_id] = run_ctx
         while len(self._runs) > self._max_history:
             oldest_id, _ = next(iter(self._runs.items()))
             if oldest_id == run_id:
@@ -324,63 +475,101 @@ class RunManager:
 
         self._active_run_id = run_id
 
+        layers = [str(x).upper() for x in manifest.get("required_layers", ["L1"])]
+        estop_mode = "l3" if "L3" in layers else ("l2" if "L2" in layers else None)
+
+        skill_ctx = SkillContext(
+            run_ctx=run_ctx,
+            skill_id=skill_id,
+            skill_dir=skill_dir,
+            manifest=manifest,
+            config=config,
+        )
+
         async def _runner_wrapper() -> None:
+            estop_armed = False
             try:
-                await ctx.emit_started()
-                await executor(ctx)
-            except RunAbortedError as exc:
-                if ctx.snapshot.status == "running":
-                    await ctx.emit_completed(
-                        status="aborted",
-                        output_dir=ctx.snapshot.output_dir,
-                        summary=str(exc) or "任务已中止",
-                        assertions=[
-                            AssertionItem(
-                                id="local_only_boundary",
-                                label="数据全程本地闭环，未上传云端",
-                                passed=True,
-                                detail="所有操作均在本机完成",
-                                hard_block=True,
-                            )
-                        ],
+                if estop_mode and skill_ctx.l3.is_available():
+                    try:
+                        await skill_ctx.l3.arm_estop(estop_mode)
+                        estop_armed = True
+                    except Exception:
+                        pass
+
+                await run_ctx.emit_started()
+                result = await executor.run(skill_ctx, params)
+                if not isinstance(result, SkillResult):
+                    result = SkillResult(status="success", summary="执行完成")
+                if run_ctx.snapshot.status in ("running", "awaiting_review"):
+                    await run_ctx.emit_completed(result)
+            except (RunAbortedError, EmergencyStopTriggeredError) as exc:
+                is_estop = isinstance(exc, EmergencyStopTriggeredError) or getattr(
+                    exc, "emergency_stop", False
+                )
+                status = "emergency_stopped" if is_estop else "aborted"
+                if run_ctx.snapshot.status in ("running", "awaiting_review"):
+                    await run_ctx.emit_completed(
+                        SkillResult(
+                            status=status,  # type: ignore[arg-type]
+                            output_dir=run_ctx.snapshot.output_dir,
+                            summary=str(exc) or ("已触发物理急停" if is_estop else "任务已中止"),
+                        )
                     )
             except Exception as exc:
-                if ctx.snapshot.status == "running":
-                    await ctx.emit_step(
-                        "error",
-                        "执行遇到异常",
-                        "error",
-                        detail=str(exc),
-                    )
-                    await ctx.emit_completed(
-                        status="failed",
-                        output_dir=ctx.snapshot.output_dir,
-                        summary=f"执行失败：{exc}",
-                        assertions=[
-                            AssertionItem(
-                                id="local_only_boundary",
-                                label="数据全程本地闭环，未上传云端",
-                                passed=True,
-                                detail="所有操作均在本机完成",
-                                hard_block=True,
-                            )
-                        ],
-                        error=str(exc),
+                if run_ctx.snapshot.status in ("running", "awaiting_review"):
+                    await run_ctx.emit_step("error", "执行遇到异常", "error", detail=str(exc))
+                    await run_ctx.emit_completed(
+                        SkillResult(
+                            status="failed",
+                            output_dir=run_ctx.snapshot.output_dir,
+                            summary=f"执行失败：{exc}",
+                            error=str(exc),
+                        )
                     )
             finally:
+                if estop_armed:
+                    try:
+                        await skill_ctx.l3.disarm_estop()
+                    except Exception:
+                        pass
                 if self._active_run_id == run_id:
                     self._active_run_id = None
                     self._active_task = None
 
         self._active_task = asyncio.create_task(_runner_wrapper())
-        return ctx
+        return run_ctx
 
     def abort_run(self, run_id: str) -> bool:
         ctx = self._runs.get(run_id)
         if not ctx:
             return False
-        ctx.trigger_abort()
+        ctx.trigger_abort(emergency_stop=False)
         return True
+
+    async def emergency_stop_all(self, reason: str = "用户触发 50ms 物理急停") -> dict[str, Any]:
+        stopped_ids: list[str] = []
+        active = self.get_active_run()
+        if active is not None:
+            active.trigger_abort(emergency_stop=True)
+            stopped_ids.append(active.run_id)
+
+        # Also lock native bridge if called from UI / test API directly
+        l3 = L3GuiCapability()
+        if l3.is_available():
+            try:
+                await l3.trigger_estop_freeze()
+            except Exception:
+                pass
+
+        await self.broadcast(
+            {
+                "type": "emergency_stopped",
+                "run_ids": stopped_ids,
+                "reason": reason,
+                "timestamp": _utc_now_iso(),
+            }
+        )
+        return {"ok": True, "stopped_runs": stopped_ids, "reason": reason}
 
 
 run_manager = RunManager()

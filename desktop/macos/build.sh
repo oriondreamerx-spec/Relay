@@ -26,6 +26,14 @@ swiftc -O \
   -framework Speech \
   -framework UserNotifications \
   -framework Security \
+  -framework Network \
+  -framework ApplicationServices \
+  -framework ScreenCaptureKit \
+  "$SCRIPT_DIR/main.swift" \
+  "$SCRIPT_DIR/LocalEngineSupervisor.swift" \
+  "$SCRIPT_DIR/DawnDragWebView.swift" \
+  "$SCRIPT_DIR/EmergencyStopMonitor.swift" \
+  "$SCRIPT_DIR/NativeGuiBridge.swift" \
   "$SCRIPT_DIR/RelayApp.swift" \
   -o "$APP_BUNDLE/Contents/MacOS/Dawn"
 

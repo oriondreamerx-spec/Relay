@@ -1,0 +1,285 @@
+"""L2 Deterministic Browser DOM Automation Capability Layer (Playwright persistent context)."""
+
+from __future__ import annotations
+
+import base64
+import os
+import tempfile
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any, AsyncIterator, Awaitable, Callable, Sequence
+
+from playwright.async_api import BrowserContext, Page, Playwright, async_playwright
+
+from app.capabilities.l1_files import (
+    DEFAULT_ALLOWED_EXTENSIONS,
+    VerificationResult,
+    verify_downloaded_file,
+)
+from app.config import get_browser_profile_dir
+
+
+class PreActionAssertError(RuntimeError):
+    """Raised when a page fails pre_action_assert checks before acting."""
+
+
+class ReadbackMismatchError(RuntimeError):
+    """Raised when fill_and_readback detects a discrepancy between written and read values."""
+
+
+class BrowserSession:
+    """Wrapper around Playwright persistent BrowserContext with zero-gamble helpers."""
+
+    def __init__(
+        self,
+        *,
+        profile_dir: Path,
+        headed: bool = False,
+        ui_bridge: Any = None,
+        check_aborted: Callable[[], None] | None = None,
+    ) -> None:
+        self.profile_dir = profile_dir
+        self.headed = headed
+        self._ui = ui_bridge
+        self._check_aborted = check_aborted or (lambda: None)
+        self._pw: Playwright | None = None
+        self.context: BrowserContext | None = None
+        self.page: Page | None = None
+
+    async def start(self) -> Page:
+        self._pw = await async_playwright().start()
+        self.context = await self._pw.chromium.launch_persistent_context(
+            user_data_dir=str(self.profile_dir),
+            headless=not self.headed,
+            accept_downloads=True,
+            viewport={"width": 1280, "height": 840},
+        )
+        self.page = self.context.pages[0] if self.context.pages else await self.context.new_page()
+        return self.page
+
+    async def close(self) -> None:
+        if self.context is not None:
+            try:
+                await self.context.close()
+            except Exception:
+                pass
+            self.context = None
+            self.page = None
+        if self._pw is not None:
+            try:
+                await self._pw.stop()
+            except Exception:
+                pass
+            self._pw = None
+
+    async def reopen_headed(self, target_url: str | None = None) -> Page:
+        """Close headless context and reopen the SAME persistent user_data_dir in visible headed mode."""
+        current_url = target_url or (self.page.url if self.page else None)
+        if self.context is not None:
+            await self.context.close()
+            self.context = None
+            self.page = None
+        assert self._pw is not None
+        self.headed = True
+        self.context = await self._pw.chromium.launch_persistent_context(
+            user_data_dir=str(self.profile_dir),
+            headless=False,
+            accept_downloads=True,
+            viewport={"width": 1280, "height": 840},
+        )
+        self.page = self.context.pages[0] if self.context.pages else await self.context.new_page()
+        if current_url and current_url.startswith("http"):
+            await self.page.goto(current_url, wait_until="domcontentloaded")
+        return self.page
+
+    async def pre_action_assert(
+        self,
+        page: Page,
+        *,
+        url_contains: str | None = None,
+        visible_selectors: Sequence[str] | None = None,
+        timeout_ms: int = 5000,
+    ) -> None:
+        self._check_aborted()
+        if url_contains and url_contains not in page.url:
+            raise PreActionAssertError(
+                f"前置断言失败：当前页面 URL ({page.url}) 不包含预期片段 '{url_contains}'"
+            )
+        for sel in visible_selectors or ():
+            loc = page.locator(sel).first
+            try:
+                await loc.wait_for(state="visible", timeout=timeout_ms)
+            except Exception as exc:
+                raise PreActionAssertError(
+                    f"前置断言失败：目标控件 '{sel}' 未在 {timeout_ms}ms 内可见"
+                ) from exc
+
+    async def fill_and_readback(
+        self,
+        page: Page,
+        selector_to_value: dict[str, str],
+    ) -> dict[str, str]:
+        self._check_aborted()
+        verified: dict[str, str] = {}
+        for selector, expected in selector_to_value.items():
+            loc = page.locator(selector).first
+            await loc.wait_for(state="visible", timeout=8000)
+            await loc.fill(expected)
+            actual = await loc.input_value()
+            if actual != expected:
+                raise ReadbackMismatchError(
+                    f"字段 '{selector}' 写入回读不一致：期望 '{expected}'，实际 '{actual}'"
+                )
+            verified[selector] = actual
+        return verified
+
+    async def download_and_verify(
+        self,
+        page: Page,
+        trigger_coro: Callable[[], Awaitable[Any]],
+        dest_dir: str | Path,
+        filename: str,
+        *,
+        allowed_extensions: Sequence[str] = DEFAULT_ALLOWED_EXTENSIONS,
+        min_bytes: int = 256,
+        reject_html: bool = True,
+        timeout_ms: int = 30000,
+    ) -> tuple[Path | None, VerificationResult]:
+        self._check_aborted()
+        target_dir = Path(dest_dir).expanduser().resolve()
+        target_dir.mkdir(parents=True, exist_ok=True)
+        final_path = target_dir / filename
+
+        async with page.expect_download(timeout=timeout_ms) as dl_info:
+            await trigger_coro()
+        download = await dl_info.value
+
+        fd, tmp_name = tempfile.mkstemp(prefix=".dl.", suffix=".tmp", dir=str(target_dir))
+        os.close(fd)
+        tmp_path = Path(tmp_name)
+        try:
+            await download.save_as(str(tmp_path))
+            expected_ext = Path(filename).suffix.lower() or Path(download.suggested_filename).suffix.lower()
+            ver = verify_downloaded_file(
+                tmp_path,
+                expected_ext=expected_ext,
+                min_bytes=min_bytes,
+                allowed_extensions=allowed_extensions,
+                reject_html=reject_html,
+            )
+            if not ver.ok:
+                tmp_path.unlink(missing_ok=True)
+                return None, ver
+            os.replace(tmp_path, final_path)
+            return final_path, ver
+        except Exception:
+            tmp_path.unlink(missing_ok=True)
+            raise
+
+    async def handle_captcha_or_takeover(
+        self,
+        page: Page,
+        *,
+        image_selector: str,
+        input_selector: str,
+        submit_selector: str,
+        logged_in_selector: str,
+        refresh_selector: str | None = None,
+        error_selector: str | None = None,
+        max_attempts: int = 5,
+    ) -> Page:
+        self._check_aborted()
+        # Already authenticated via persistent Cookie? Skip immediately!
+        if await self._is_visible(page, logged_in_selector, timeout_ms=1200):
+            return page
+
+        if self._ui is None:
+            raise RuntimeError("当前执行上下文未绑定 UI 桥接，无法请求图形验证码")
+
+        attempt = 1
+        hint = "请输入图中的图形验证码"
+        while attempt <= max_attempts:
+            self._check_aborted()
+            img_loc = page.locator(image_selector).first
+            await img_loc.wait_for(state="visible", timeout=8000)
+            png_bytes = await img_loc.screenshot()
+            b64 = base64.b64encode(png_bytes).decode("ascii")
+
+            reply = await self._ui.request_captcha(b64, attempt=attempt, hint=hint)
+            action = str(reply.get("action", "submit"))
+
+            if action == "refresh":
+                if refresh_selector and await self._is_visible(page, refresh_selector, timeout_ms=1500):
+                    await page.locator(refresh_selector).first.click()
+                else:
+                    await img_loc.click()
+                await page.wait_for_timeout(450)
+                hint = "已刷新验证码，请输入新字符"
+                continue
+
+            if action == "manual_takeover":
+                page = await self.reopen_headed(page.url)
+                await self._ui.request_manual_takeover(
+                    "已在桌面打开可见浏览器窗口，请完成登录后点击「我已完成登录」继续执行"
+                )
+                if await self._is_visible(page, logged_in_selector, timeout_ms=5000):
+                    return page
+                raise RuntimeError("手动接管后仍未检测到已登录态，请重试")
+
+            code = str(reply.get("code", "")).strip()
+            await page.locator(input_selector).first.fill(code)
+            await page.locator(submit_selector).first.click()
+            await page.wait_for_timeout(700)
+
+            if await self._is_visible(page, logged_in_selector, timeout_ms=3500):
+                return page
+
+            attempt += 1
+            err_msg = ""
+            if error_selector and await self._is_visible(page, error_selector, timeout_ms=800):
+                err_msg = (await page.locator(error_selector).first.inner_text()).strip()
+            hint = f"{err_msg or '验证码校验未通过'}，请重新输入（第 {attempt} 次）"
+
+        raise RuntimeError(f"图形验证码连续尝试 {max_attempts} 次未通过，已停止保护账号安全")
+
+    @staticmethod
+    async def _is_visible(page: Page, selector: str, timeout_ms: int = 1200) -> bool:
+        try:
+            await page.locator(selector).first.wait_for(state="visible", timeout=timeout_ms)
+            return True
+        except Exception:
+            return False
+
+
+class L2BrowserCapability:
+    """Facade attached to `ctx.l2`."""
+
+    def __init__(
+        self,
+        *,
+        ui_bridge: Any = None,
+        check_aborted: Callable[[], None] | None = None,
+    ) -> None:
+        self._ui = ui_bridge
+        self._check_aborted = check_aborted
+
+    @asynccontextmanager
+    async def session(
+        self,
+        profile_name: str = "default",
+        *,
+        headed: bool = False,
+        profile_dir: Path | None = None,
+    ) -> AsyncIterator[BrowserSession]:
+        target_dir = profile_dir if profile_dir is not None else get_browser_profile_dir(profile_name)
+        sess = BrowserSession(
+            profile_dir=target_dir,
+            headed=headed,
+            ui_bridge=self._ui,
+            check_aborted=self._check_aborted,
+        )
+        await sess.start()
+        try:
+            yield sess
+        finally:
+            await sess.close()

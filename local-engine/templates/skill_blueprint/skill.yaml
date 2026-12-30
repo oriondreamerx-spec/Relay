@@ -1,0 +1,40 @@
+# ==============================================================================
+# Dawn 标准技能声明蓝图（供未来封装具体业务 Skill 复制参考，不被注册器加载）
+# 正式技能请放入：local-engine/skills/<skill_id>/skill.yaml + executor.py
+# ==============================================================================
+
+id: example_skill_id
+version: "1.0.0"
+name: 技能中文名称
+short_desc: 一句话说明这个技能能替用户省掉什么重复工作。
+category: general                       # general | exam_grades | schedule | docs | communication | finance
+dewdrop_color: "#3B9EFF"                # 微光露珠圆点主色
+
+# 默认允许自由调用用户已配置的云端文本与视觉模型（DeepSeek / 通义千问 / Gemini）
+# 仅当某些纯脚本技能不需要任何大模型时可设为 false
+allow_cloud_ai: true
+
+# 声明该技能依赖的底层原子能力层（用于前端徽章展示与运行前体检）
+required_layers: ["L1"]                 # 可组合：["L1"], ["L2"], ["L1", "L2"], ["L3"]
+requires_macos_accessibility: false     # 仅使用 L3 操控或 50ms 物理急停时声明
+requires_macos_screen_recording: false  # 仅使用 L3 视觉截图时声明
+
+# 可选触发规则（自然语言快捷胶囊 / 拖入文件自动匹配）
+triggers:
+  intents: []
+  file_signatures:
+    extensions: []
+    header_keywords: []
+
+# 通用本机配置表单（前端 SkillDrawer 根据此 Schema 自动渲染，无需手写组件！）
+# 支持 type: string | password | url | directory | number | boolean | select
+local_config_schema: []
+
+# 通用运行时参数表单（前端 SkillDrawer 自动渲染）
+# 支持 type: string | date | number | boolean | select | directory | path_list
+run_params_schema: []
+
+# 可选：声明需要人工过目的守恒断言与红线检查点
+safeguards:
+  require_human_review_before_commit: false
+  conservation_assertions: []

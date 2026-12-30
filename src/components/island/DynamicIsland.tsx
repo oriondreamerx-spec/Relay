@@ -29,6 +29,7 @@ import {
   type ShortcutSettings,
 } from "@/lib/shortcuts";
 import { usePetOptional } from "@/components/pet/PetContext";
+import type { LocalSkillSummary, PendingDisambiguate } from "@/types/skills";
 
 export type IslandMode = "idle" | "expanded" | "listening" | "ping" | "undo";
 
@@ -91,9 +92,18 @@ interface DynamicIslandProps {
   onFocusSuggested: (count: number) => Promise<void>;
   onUndoEvent: (eventId: string) => Promise<void>;
   onOpenSettings?: (tab?: "models" | "account") => void;
-  hasAuthorizedGradesSkill?: boolean;
   localBridgeReady?: boolean;
-  onOpenSkillDrawer?: () => void;
+  localSkills?: LocalSkillSummary[];
+  pendingDisambiguate?: PendingDisambiguate | null;
+  lastEmergencyStop?: { reason: string; at: number } | null;
+  onSubmitDisambiguate?: (
+    runId: string,
+    selectedValue: string,
+    selectedLabel?: string
+  ) => void;
+  onDismissEmergencyStop?: () => void;
+  onFilesDropped?: (paths: string[]) => void;
+  onOpenSkillDrawer?: (skillId?: string) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -233,8 +243,13 @@ export function DynamicIsland({
   onFocusSuggested,
   onUndoEvent,
   onOpenSettings,
-  hasAuthorizedGradesSkill = false,
   localBridgeReady = false,
+  localSkills = [],
+  pendingDisambiguate = null,
+  lastEmergencyStop = null,
+  onSubmitDisambiguate,
+  onDismissEmergencyStop,
+  onFilesDropped,
   onOpenSkillDrawer,
   onNotify,
 }: DynamicIslandProps) {
@@ -1539,15 +1554,61 @@ export function DynamicIsland({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tasks, serverDate, timezone, mode]);
 
-  // Non-invasive local skill intent match (pure client-side keyword match, zero cloud upload)
-  const showLocalGradesSkillPill = useMemo(() => {
-    if (!hasAuthorizedGradesSkill || !localBridgeReady || !onOpenSkillDrawer) {
-      return false;
+  // Generic Finder drag-and-drop warm-amber drop state (DawnDragWebView custom events)
+  const [fileDragInfo, setFileDragInfo] = useState<{
+    count: number;
+    extensions: string[];
+  } | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onDragEnter = (e: Event) => {
+      const detail = (
+        e as CustomEvent<{ count?: number; extensions?: string[] }>
+      ).detail;
+      setFileDragInfo({
+        count: detail?.count ?? 1,
+        extensions: detail?.extensions ?? [],
+      });
+    };
+    const onDragLeave = () => setFileDragInfo(null);
+    const onFileDrop = (e: Event) => {
+      setFileDragInfo(null);
+      const detail = (e as CustomEvent<{ paths?: string[] }>).detail;
+      if (detail?.paths?.length && onFilesDropped) {
+        onFilesDropped(detail.paths);
+      }
+    };
+    window.addEventListener("dawn:file-drag-enter", onDragEnter);
+    window.addEventListener("dawn:file-drag-leave", onDragLeave);
+    window.addEventListener("dawn:file-drop", onFileDrop);
+    return () => {
+      window.removeEventListener("dawn:file-drag-enter", onDragEnter);
+      window.removeEventListener("dawn:file-drag-leave", onDragLeave);
+      window.removeEventListener("dawn:file-drop", onFileDrop);
+    };
+  }, [onFilesDropped]);
+
+  // Dynamic local skill intent match driven strictly by installed skill.yaml triggers.intents
+  const matchedLocalSkill = useMemo(() => {
+    if (!localBridgeReady || !onOpenSkillDrawer || !localSkills.length) {
+      return null;
     }
-    const q = input.trim();
-    if (!q) return false;
-    return /下载成绩单|批量下成绩单|拉成绩单|教务系统成绩|成绩单/.test(q);
-  }, [hasAuthorizedGradesSkill, localBridgeReady, onOpenSkillDrawer, input]);
+    const q = input.trim().toLowerCase();
+    if (!q) return null;
+    for (const sk of localSkills) {
+      if (!sk.enabled) continue;
+      const intents = sk.triggers?.intents || [];
+      if (
+        intents.some(
+          (kw) => kw.trim() && q.includes(kw.trim().toLowerCase())
+        )
+      ) {
+        return sk;
+      }
+    }
+    return null;
+  }, [localBridgeReady, localSkills, onOpenSkillDrawer, input]);
 
   // Geometry & progress calculations
   const geom = getIslandGeometry(mode, {
@@ -1588,6 +1649,90 @@ export function DynamicIsland({
       role="region"
       aria-label="Dawn 灵动岛"
     >
+      {/* 底座级通用浮出条：Finder 暖琥珀拖放态 / 一秒消歧（最多3项） / 50ms 物理急停轻提示 */}
+      <AnimatePresence>
+        {fileDragInfo && (
+          <motion.div
+            key="dawn-file-drop-amber"
+            initial={{ opacity: 0, y: 8, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 6, scale: 0.96 }}
+            transition={{ duration: 0.16 }}
+            className="pointer-events-auto max-w-[min(520px,calc(100vw-24px))] rounded-full bg-[#3A2815]/95 text-[#FDF4E6] border border-[#E5A24B]/60 px-4 py-2 shadow-2xl flex items-center gap-2 text-[12px] backdrop-blur-md"
+          >
+            <span className="w-2 h-2 rounded-full bg-[#E5A24B] shadow-[0_0_8px_rgba(229,162,75,0.9)] shrink-0" />
+            <span>
+              松手投放 {fileDragInfo.count} 个本地文件
+              {fileDragInfo.extensions.length > 0
+                ? `（${fileDragInfo.extensions.join(" / ")}）`
+                : ""}
+              至技能运行时自动匹配
+            </span>
+          </motion.div>
+        )}
+
+        {pendingDisambiguate &&
+          pendingDisambiguate.run_id &&
+          onSubmitDisambiguate && (
+            <motion.div
+              key="dawn-disambiguate"
+              initial={{ opacity: 0, y: 8, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 6, scale: 0.96 }}
+              transition={{ duration: 0.16 }}
+              className="pointer-events-auto max-w-[min(560px,calc(100vw-24px))] rounded-[20px] bg-[#1A1714]/95 text-[#FAF6F0] border border-[#E5A24B]/35 px-3.5 py-2.5 shadow-2xl space-y-2 backdrop-blur-md"
+            >
+              <div className="flex items-center gap-2 text-[12px]">
+                <span className="w-2 h-2 rounded-full bg-[#E5A24B] shrink-0" />
+                <span className="text-white/95">
+                  {pendingDisambiguate.question}
+                </span>
+              </div>
+              <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar">
+                {pendingDisambiguate.options.slice(0, 3).map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() =>
+                      onSubmitDisambiguate(
+                        pendingDisambiguate.run_id!,
+                        opt.value,
+                        opt.label
+                      )
+                    }
+                    className="shrink-0 whitespace-nowrap px-3 py-1 rounded-full bg-white/12 hover:bg-white/22 border border-white/15 text-[11.5px] text-white cursor-pointer"
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </motion.div>
+          )}
+
+        {lastEmergencyStop && (
+          <motion.div
+            key="dawn-estop-banner"
+            initial={{ opacity: 0, y: 8, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 6, scale: 0.96 }}
+            transition={{ duration: 0.16 }}
+            className="pointer-events-auto max-w-[min(540px,calc(100vw-24px))] rounded-full bg-[#3A1E17]/95 text-[#FBEFE9] border border-[#D46A43]/55 px-4 py-1.5 shadow-2xl flex items-center gap-2.5 text-[12px] backdrop-blur-md"
+          >
+            <span className="w-2 h-2 rounded-full bg-[#D46A43] shrink-0" />
+            <span className="truncate">{lastEmergencyStop.reason}</span>
+            {onDismissEmergencyStop && (
+              <button
+                type="button"
+                onClick={onDismissEmergencyStop}
+                className="text-[11px] text-white/65 hover:text-white shrink-0 cursor-pointer"
+              >
+                知道了
+              </button>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* 收起态下的非阻塞浮出确认/异常条（绝不丢失内容，不打断队列） */}
       <AnimatePresence>
         {showFloatingAttention && (
@@ -2033,20 +2178,20 @@ export function DynamicIsland({
                   </button>
                 </div>
 
-                {/* 单行动态快捷胶囊（冷启动自动退场 + 3 个真实动态坑位 + 可选本地技能胶囊） */}
+                {/* 单行动态快捷胶囊（冷启动自动退场 + 3 个真实动态坑位 + 动态匹配本地技能胶囊） */}
                 <div className="flex flex-nowrap items-center gap-2 overflow-x-auto no-scrollbar">
-                  {showLocalGradesSkillPill && onOpenSkillDrawer && (
+                  {matchedLocalSkill && onOpenSkillDrawer && (
                     <button
                       type="button"
                       onClick={() => {
                         setInput("");
                         collapseToIdle();
-                        onOpenSkillDrawer();
+                        onOpenSkillDrawer(matchedLocalSkill.id);
                       }}
                       className="shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[#FAF6F0] bg-[#D46A43]/85 hover:bg-[#D46A43] border border-[#F5B097]/40 px-2.5 py-1 rounded-full transition-all active:scale-[0.98] cursor-pointer"
                     >
                       <Zap size={12} strokeWidth={1.8} className="shrink-0" />
-                      <span>批量下载成绩单</span>
+                      <span>{matchedLocalSkill.name}</span>
                     </button>
                   )}
                   {isColdStart ? (

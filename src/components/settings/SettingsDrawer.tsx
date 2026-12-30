@@ -27,6 +27,7 @@ interface SettingsDrawerProps {
   open: boolean;
   initialTab?: "models" | "account";
   bridge?: LocalBridgeState;
+  onOpenDiagnostics?: () => void;
   onClose: () => void;
   onSaved?: (settings: SanitizedUserSettings) => void;
   onLogout: () => Promise<void> | void;
@@ -64,6 +65,7 @@ export function SettingsDrawer({
   open,
   initialTab = "models",
   bridge,
+  onOpenDiagnostics,
   onClose,
   onSaved,
   onLogout,
@@ -643,12 +645,12 @@ export function SettingsDrawer({
                     </div>
                   </div>
 
-                  {/* Phase 2 Local Skill Bridge Status & Dev Token Card */}
+                  {/* Local Skill Runtime Bridge Status & Diagnostics Shortcut */}
                   <div className="rounded-2xl bg-white border border-[rgba(31,28,24,0.08)] p-4 space-y-3 shadow-2xs">
                     <div className="flex items-start justify-between gap-3">
                       <div>
                         <div className="text-[13px] font-medium text-[#1F1C18] flex items-center gap-2">
-                          <span>桌面端本地技能桥接</span>
+                          <span>桌面端本地技能运行时</span>
                           <span
                             className={`text-[10.5px] px-2 py-0.5 rounded-full ${
                               bridge?.connected && bridge?.authValid
@@ -657,14 +659,14 @@ export function SettingsDrawer({
                             }`}
                           >
                             {bridge?.connected && bridge?.authValid
-                              ? `在线 v${bridge.engineVersion || "0.2.0"}`
+                              ? `在线 v${bridge.engineVersion || "1.1.0"}`
                               : bridge?.connected
                                 ? "待验证令牌"
                                 : "未连接"}
                           </span>
                         </div>
                         <p className="text-[11.5px] text-[#8A8075] mt-0.5">
-                          连接 Mac 本地 Python 高精度引擎（127.0.0.1:8765），所有密码与成绩单仅留本机。
+                          托管 L1/L2/L3 原子引擎与 50ms 物理急停（127.0.0.1:8765），网站凭证与 Cookie 仅存本机。
                         </p>
                       </div>
                       {bridge && (
@@ -678,6 +680,21 @@ export function SettingsDrawer({
                         </button>
                       )}
                     </div>
+
+                    {bridge?.connected && bridge.authValid && onOpenDiagnostics && (
+                      <div className="pt-1 flex items-center justify-between gap-2">
+                        <span className="text-[11.5px] text-[#635B52]">
+                          已挂载 {bridge.localSkills.length} 个本地技能
+                        </span>
+                        <button
+                          type="button"
+                          onClick={onOpenDiagnostics}
+                          className="h-[28px] px-3 rounded-full bg-[#1F1C18] text-[#FAF6F0] text-[11.5px] font-medium cursor-pointer"
+                        >
+                          打开底座能力体检台
+                        </button>
+                      </div>
+                    )}
 
                     {bridge?.isDevHost && !bridge.isNativeInjected && (
                       <div className="pt-2 border-t border-[rgba(31,28,24,0.06)] space-y-1.5">

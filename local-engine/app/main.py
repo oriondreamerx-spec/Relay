@@ -1,7 +1,8 @@
-"""FastAPI application for Dawn Local High-Precision Engine (127.0.0.1:8765)."""
+"""FastAPI application for Dawn Local Skill Runtime Foundation (127.0.0.1:8765)."""
 
 from __future__ import annotations
 
+import base64
 import hmac
 import subprocess
 import sys
@@ -11,31 +12,58 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, Response
 
+from app.capabilities.ai_client import (
+    CloudAIClient,
+    get_ai_config_response,
+    update_ai_config,
+)
+from app.capabilities.l1_truth_catalog import truth_catalog
+from app.capabilities.l3_gui import L3GuiCapability
 from app.config import (
     ENGINE_VERSION,
     expand_user_path,
     get_bridge_token,
+    get_native_bridge_url,
+    get_staging_dir,
     is_origin_allowed,
+    sanitize_id,
 )
+from app.diagnostics import run_diagnostics
+from app.importer import commit_skill_import, preview_skill_import
 from app.models import (
+    AIConfigUpdateRequest,
+    AITestRequest,
     CaptchaSubmitRequest,
+    CommitReviewRequest,
+    DiagnosticsRequest,
+    DisambiguateSubmitRequest,
+    DropMatchRequest,
     HealthResponse,
+    ImportCommitRequest,
+    ImportSkillRequest,
     OpenFolderRequest,
+    OpenPrivacyRequest,
     RunStartRequest,
     RunStartResponse,
     SkillConfigUpdate,
+    StageLocalRequest,
+    ToggleSkillRequest,
 )
 from app.registry import (
+    get_loaded_skill,
     get_skill_config_response,
     list_skill_summaries,
-    load_skill_manifests,
+    load_skill_executor,
+    match_dropped_files,
+    read_skill_config_values,
     save_skill_config,
+    set_skill_enabled,
+    uninstall_skill,
 )
 from app.runner import run_manager
-from skills.batch_download_grades.executor import run_batch_download_grades
 
 app = FastAPI(
-    title="Dawn Local High-Precision Engine",
+    title="Dawn Local Skill Runtime Foundation",
     version=ENGINE_VERSION,
     docs_url=None,
     redoc_url=None,
@@ -97,15 +125,20 @@ async def security_and_cors_middleware(request: Request, call_next: Any) -> Resp
     return _apply_cors_pna_headers(response, origin)
 
 
+# --- Health & Skill Registry ---
+
 @app.get("/api/health", response_model=HealthResponse)
 async def health(request: Request) -> HealthResponse:
     token = _extract_bearer(request.headers.get("authorization"))
+    skills = list_skill_summaries()
     return HealthResponse(
         ok=True,
         version=ENGINE_VERSION,
         platform=sys.platform,
         requiresAuth=True,
         authValid=_token_matches(token),
+        nativeAvailable=bool(get_native_bridge_url()),
+        installedSkillCount=len(skills),
     )
 
 
@@ -117,38 +150,88 @@ async def list_skills() -> dict[str, Any]:
 
 @app.get("/api/skills/{skill_id}/config")
 async def get_skill_config(skill_id: str) -> dict[str, Any]:
-    manifests = load_skill_manifests()
-    if skill_id not in manifests:
+    loaded = get_loaded_skill(skill_id)
+    if loaded is None:
         raise HTTPException(status_code=404, detail=f"未找到本地技能：{skill_id}")
-    return get_skill_config_response(skill_id).model_dump()
+    return get_skill_config_response(loaded).model_dump()
 
 
 @app.put("/api/skills/{skill_id}/config")
 async def put_skill_config(skill_id: str, body: SkillConfigUpdate) -> dict[str, Any]:
-    manifests = load_skill_manifests()
-    if skill_id not in manifests:
+    loaded = get_loaded_skill(skill_id)
+    if loaded is None:
         raise HTTPException(status_code=404, detail=f"未找到本地技能：{skill_id}")
-    saved = save_skill_config(skill_id, body)
-    return saved.model_dump()
+    return save_skill_config(loaded, body).model_dump()
 
+
+@app.post("/api/skills/{skill_id}/toggle")
+async def toggle_skill(skill_id: str, body: ToggleSkillRequest) -> dict[str, Any]:
+    ok = set_skill_enabled(skill_id, body.enabled)
+    if not ok:
+        raise HTTPException(status_code=404, detail=f"未找到本地技能：{skill_id}")
+    return {"ok": True, "skill_id": skill_id, "enabled": body.enabled}
+
+
+@app.delete("/api/skills/{skill_id}")
+async def delete_skill(skill_id: str) -> dict[str, Any]:
+    ok, msg = uninstall_skill(skill_id)
+    if not ok:
+        raise HTTPException(status_code=400, detail=msg)
+    return {"ok": True, "message": msg}
+
+
+# --- Zero-Code Skill Package Upload & Auto-Adaptation ---
+
+@app.post("/api/skills/import/preview")
+async def import_skill_preview(body: ImportSkillRequest) -> dict[str, Any]:
+    try:
+        res = await preview_skill_import(
+            filename=body.filename,
+            content_base64=body.content_base64,
+            raw_text=body.raw_text,
+        )
+        return res.model_dump()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/skills/import/commit")
+async def import_skill_commit(body: ImportCommitRequest) -> dict[str, Any]:
+    try:
+        summary = commit_skill_import(
+            staging_id=body.staging_id,
+            manifest_yaml=body.manifest_yaml,
+            overwrite=body.overwrite,
+        )
+        return {"ok": True, "skill": summary.model_dump()}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+# --- Skill Execution & Human-in-the-Loop ---
 
 @app.post("/api/skills/{skill_id}/run", response_model=RunStartResponse)
 async def start_skill_run(skill_id: str, body: RunStartRequest) -> RunStartResponse:
-    manifests = load_skill_manifests()
-    if skill_id not in manifests:
+    loaded = get_loaded_skill(skill_id)
+    if loaded is None:
         raise HTTPException(status_code=404, detail=f"未找到本地技能：{skill_id}")
 
-    if skill_id != "batch_download_grades":
-        raise HTTPException(status_code=400, detail=f"暂不支持运行技能：{skill_id}")
-
     try:
+        executor = load_skill_executor(loaded)
+        config_values, _ = read_skill_config_values(loaded)
         ctx = await run_manager.start_run(
-            skill_id=skill_id,
+            skill_id=loaded.skill_id,
+            skill_name=str(loaded.manifest.get("name", loaded.skill_id)),
+            skill_dir=loaded.skill_dir,
+            manifest=loaded.manifest,
+            config=config_values,
             params=body.params,
-            executor=run_batch_download_grades,
+            executor=executor,
         )
     except RuntimeError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     return RunStartResponse(run_id=ctx.run_id, skill_id=skill_id, status="running")
 
@@ -166,12 +249,32 @@ async def submit_run_captcha(run_id: str, body: CaptchaSubmitRequest) -> dict[st
     ctx = run_manager.get_run(run_id)
     if not ctx:
         raise HTTPException(status_code=404, detail="未找到对应的运行记录")
-
-    payload = body.model_dump()
-    accepted = ctx.submit_captcha_response(payload)
+    accepted = ctx.submit_captcha_response(body.model_dump())
     if not accepted:
         raise HTTPException(status_code=409, detail="当前任务未处于等待验证码或手动登录状态")
     return {"ok": True, "run_id": run_id, "action": body.action}
+
+
+@app.post("/api/runs/{run_id}/disambiguate")
+async def submit_run_disambiguate(run_id: str, body: DisambiguateSubmitRequest) -> dict[str, Any]:
+    ctx = run_manager.get_run(run_id)
+    if not ctx:
+        raise HTTPException(status_code=404, detail="未找到对应的运行记录")
+    accepted = ctx.submit_disambiguate_response(body.model_dump())
+    if not accepted:
+        raise HTTPException(status_code=409, detail="当前任务未处于等待一秒消歧状态")
+    return {"ok": True, "run_id": run_id, "selected_value": body.selected_value}
+
+
+@app.post("/api/runs/{run_id}/commit")
+async def commit_run_review(run_id: str, body: CommitReviewRequest) -> dict[str, Any]:
+    ctx = run_manager.get_run(run_id)
+    if not ctx:
+        raise HTTPException(status_code=404, detail="未找到对应的运行记录")
+    ok, err = ctx.submit_review_commit(body.model_dump())
+    if not ok:
+        raise HTTPException(status_code=409, detail=err or "当前任务不允许放行提交")
+    return {"ok": True, "run_id": run_id, "approved": body.approved}
 
 
 @app.post("/api/runs/{run_id}/abort")
@@ -180,6 +283,124 @@ async def abort_skill_run(run_id: str) -> dict[str, Any]:
     if not ok:
         raise HTTPException(status_code=404, detail="未找到对应的运行记录")
     return {"ok": True, "run_id": run_id, "status": "aborting"}
+
+
+@app.post("/api/runs/emergency-stop")
+async def emergency_stop_runs(request: Request) -> dict[str, Any]:
+    reason = "用户触发 50ms 物理急停"
+    try:
+        body = await request.json()
+        if isinstance(body, dict) and body.get("reason"):
+            reason = str(body["reason"])
+    except Exception:
+        pass
+    return await run_manager.emergency_stop_all(reason=reason)
+
+
+# --- Dynamic Island File Drop & Local Staging ---
+
+@app.post("/api/island/match-drop")
+async def island_match_drop(body: DropMatchRequest) -> dict[str, Any]:
+    matches = match_dropped_files(body.paths)
+    return {"paths": body.paths, "matches": matches}
+
+
+@app.post("/api/files/stage-local")
+async def stage_local_files(body: StageLocalRequest) -> dict[str, Any]:
+    stage_dir = get_staging_dir()
+    staged_paths: list[str] = []
+    for item in body.files[:10]:
+        safe_name = sanitize_id(Path(item.filename).stem, "file") + Path(item.filename).suffix.lower()
+        dest = stage_dir / safe_name
+        raw = base64.b64decode(item.content_base64.split(",", 1)[-1])
+        dest.write_bytes(raw)
+        staged_paths.append(str(dest))
+    matches = match_dropped_files(staged_paths)
+    return {"paths": staged_paths, "matches": matches}
+
+
+# --- Local Truth Catalog ---
+
+@app.get("/api/truth-catalog/summary")
+async def truth_catalog_summary() -> dict[str, Any]:
+    return truth_catalog.summary()
+
+
+@app.post("/api/truth-catalog/reload")
+async def truth_catalog_reload() -> dict[str, Any]:
+    return truth_catalog.reload()
+
+
+@app.post("/api/truth-catalog/open-folder")
+async def truth_catalog_open_folder() -> dict[str, Any]:
+    target = truth_catalog.catalog_dir
+    _open_path_in_os(target)
+    return {"ok": True, "opened": str(target)}
+
+
+# --- Local Cloud AI Channel Config & Test ---
+
+@app.get("/api/ai/config")
+async def get_ai_config() -> dict[str, Any]:
+    return get_ai_config_response().model_dump()
+
+
+@app.put("/api/ai/config")
+async def put_ai_config(body: AIConfigUpdateRequest) -> dict[str, Any]:
+    return update_ai_config(body).model_dump()
+
+
+@app.post("/api/ai/test")
+async def test_ai_slots(body: AITestRequest) -> dict[str, Any]:
+    client = CloudAIClient(allow_cloud_ai=True)
+    slots = ["text_fast", "text_smart", "vision"] if body.slot == "all" else [body.slot]
+    results = []
+    for s in slots:
+        results.append(await client.test_slot(s))
+    return {"ok": all(r.get("ok") for r in results), "results": results}
+
+
+# --- macOS Native Permissions Proxy ---
+
+@app.get("/api/native/permissions")
+async def get_native_permissions() -> dict[str, Any]:
+    return await L3GuiCapability().get_permissions()
+
+
+@app.post("/api/native/open-privacy-settings")
+async def open_native_privacy_settings(body: OpenPrivacyRequest) -> dict[str, Any]:
+    l3 = L3GuiCapability()
+    if l3.is_available():
+        return await l3.open_privacy_settings(body.target)
+    # Direct macOS fallback even in CLI mode
+    if sys.platform == "darwin":
+        uri = (
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+            if body.target == "accessibility"
+            else "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+        )
+        subprocess.Popen(["open", uri])
+        return {"ok": True, "opened": uri}
+    raise HTTPException(status_code=400, detail="当前平台不支持 macOS 隐私设置深链")
+
+
+# --- Built-in Foundation Diagnostics ---
+
+@app.post("/api/diagnostics/run")
+async def run_foundation_diagnostics(body: DiagnosticsRequest) -> dict[str, Any]:
+    res = await run_diagnostics(body.scope)
+    return res.model_dump()
+
+
+# --- System Helpers ---
+
+def _open_path_in_os(target: Path) -> None:
+    if sys.platform == "darwin":
+        subprocess.Popen(["open", str(target)])
+    elif sys.platform.startswith("linux"):
+        subprocess.Popen(["xdg-open", str(target)])
+    else:
+        subprocess.Popen(["explorer", str(target)])
 
 
 @app.post("/api/system/open-folder")
@@ -199,7 +420,6 @@ async def open_folder(body: OpenFolderRequest) -> dict[str, Any]:
         ) from exc
 
     if not target.exists():
-        # Fall back to nearest existing parent inside home if target hasn't been created yet
         parent = target.parent
         try:
             parent.relative_to(home)
@@ -213,15 +433,11 @@ async def open_folder(body: OpenFolderRequest) -> dict[str, Any]:
     if not target.is_dir():
         target = target.parent
 
-    if sys.platform == "darwin":
-        subprocess.Popen(["open", str(target)])
-    elif sys.platform.startswith("linux"):
-        subprocess.Popen(["xdg-open", str(target)])
-    else:
-        subprocess.Popen(["explorer", str(target)])
-
+    _open_path_in_os(target)
     return {"ok": True, "opened": str(target)}
 
+
+# --- WebSocket Event Stream ---
 
 @app.websocket("/ws/execution")
 async def ws_execution(websocket: WebSocket) -> None:
@@ -232,8 +448,7 @@ async def ws_execution(websocket: WebSocket) -> None:
 
     token = websocket.query_params.get("token", "").strip()
     if not token:
-        auth_header = websocket.headers.get("authorization")
-        token = _extract_bearer(auth_header)
+        token = _extract_bearer(websocket.headers.get("authorization"))
 
     if not _token_matches(token):
         await websocket.close(code=4401)
@@ -242,7 +457,6 @@ async def ws_execution(websocket: WebSocket) -> None:
     await websocket.accept()
     await run_manager.register_ws(websocket)
     try:
-        # Send active run snapshot immediately upon reconnect if one exists
         active = run_manager.get_active_run()
         if active is not None:
             await websocket.send_json(
@@ -252,7 +466,6 @@ async def ws_execution(websocket: WebSocket) -> None:
                 }
             )
         while True:
-            # Keep connection alive; ignore client pings or echo pong
             msg = await websocket.receive_text()
             if msg == "ping":
                 await websocket.send_text("pong")

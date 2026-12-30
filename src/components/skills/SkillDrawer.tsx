@@ -3,22 +3,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  Activity,
   AlertTriangle,
   BookOpen,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  ExternalLink,
+  FileUp,
   FolderOpen,
+  Layers,
   Loader2,
-  Lock,
   Monitor,
   Play,
   RefreshCw,
-  RotateCcw,
+  ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Square,
+  Trash2,
+  Upload,
   X,
   XCircle,
 } from "lucide-react";
@@ -26,16 +30,26 @@ import type { LocalBridgeState } from "@/hooks/useLocalBridge";
 import type {
   AuthorizedSkill,
   CaptchaPromptState,
+  DiffItem,
+  ImportPreviewResponse,
   LocalSkillConfigResponse,
+  LocalSkillSummary,
+  PendingReview,
+  PreviewBlock,
   SkillAssertion,
   SkillFileItem,
   SkillRunSnapshot,
   SkillStepState,
   SkillWsEvent,
 } from "@/types/skills";
+import { FoundationDiagnosticsPanel } from "./FoundationDiagnosticsPanel";
+import { SchemaFormRenderer } from "./SchemaFormRenderer";
 
 interface SkillDrawerProps {
   open: boolean;
+  initialSkillId?: string | null;
+  initialDroppedPaths?: string[];
+  initialTab?: "run" | "import" | "diagnostics";
   authorizedSkills: AuthorizedSkill[];
   bridge: LocalBridgeState;
   onClose: () => void;
@@ -44,15 +58,6 @@ interface SkillDrawerProps {
   onNotify: (msg: string) => void;
 }
 
-const DEFAULT_SKILL_ID = "batch_download_grades";
-
-const PROFILE_PRESETS = [
-  { id: "mock_demo", label: "mock_demo · 内置模拟教务靶场（联调验收）" },
-  { id: "custom", label: "custom · 本机真实高校教务系统配置" },
-  { id: "zhengfang_hint", label: "zhengfang_hint · 正方教务常见选择器" },
-  { id: "qingguo_hint", label: "qingguo_hint · 青果教务常见选择器" },
-] as const;
-
 function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return "0 B";
   if (bytes < 1024) return `${bytes} B`;
@@ -60,8 +65,17 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+function modeBadge(mode: LocalSkillSummary["execution_mode"]): string {
+  if (mode === "python") return "Python 高精度";
+  if (mode === "pipeline") return "免代码流水线";
+  return "SKILL.md 智能驱动";
+}
+
 export function SkillDrawer({
   open,
+  initialSkillId,
+  initialDroppedPaths,
+  initialTab = "run",
   authorizedSkills,
   bridge,
   onClose,
@@ -69,55 +83,74 @@ export function SkillDrawer({
   onLoggedCompletion,
   onNotify,
 }: SkillDrawerProps) {
-  const activeSkillId =
-    authorizedSkills[0]?.skill_id || DEFAULT_SKILL_ID;
+  const [activeTab, setActiveTab] = useState<"run" | "import" | "diagnostics">(
+    initialTab
+  );
+  const [selectedSkillId, setSelectedSkillId] = useState<string>("");
 
-  // Config state (strictly local-only, communicated exclusively with 127.0.0.1:8765)
+  // Generic schema-driven config state
   const [configLoading, setConfigLoading] = useState(false);
   const [configSaving, setConfigSaving] = useState(false);
-  const [configExpanded, setConfigExpanded] = useState(true);
+  const [configExpanded, setConfigExpanded] = useState(false);
   const [configDirty, setConfigDirty] = useState(false);
-  const [hasStoredPassword, setHasStoredPassword] = useState(false);
-  const [clearPassword, setClearPassword] = useState(false);
-  const [siteProfilePath, setSiteProfilePath] = useState("");
-  const [isConfigured, setIsConfigured] = useState(false);
+  const [configValues, setConfigValues] = useState<Record<string, unknown>>({});
+  const [secretKeysSet, setSecretKeysSet] = useState<string[]>([]);
+  const [secretDrafts, setSecretDrafts] = useState<Record<string, string>>({});
+  const [clearedSecrets, setClearedSecrets] = useState<Set<string>>(new Set());
+  const [isConfigured, setIsConfigured] = useState(true);
 
-  const [jwxtUrl, setJwxtUrl] = useState("");
-  const [username, setUsername] = useState("");
-  const [passwordDraft, setPasswordDraft] = useState("");
-  const [outputDir, setOutputDir] = useState("~/Downloads/Dawn_成绩单");
-  const [profilePreset, setProfilePreset] = useState("custom");
-
-  // Run params
-  const [semester, setSemester] = useState("2026-2027-1");
-  const [filterKeyword, setFilterKeyword] = useState("");
-  const [skipExisting, setSkipExisting] = useState(true);
-  const [headedMode, setHeadedMode] = useState(false);
+  // Generic schema-driven run params
+  const [runParams, setRunParams] = useState<Record<string, unknown>>({});
 
   // Live execution state
-  const [phase, setPhase] = useState<"idle" | "running" | "completed">("idle");
+  const [phase, setPhase] = useState<"idle" | "running" | "review" | "completed">(
+    "idle"
+  );
   const [startingRun, setStartingRun] = useState(false);
   const [runId, setRunId] = useState<string | null>(null);
-  const [runStatus, setRunStatus] = useState<SkillRunSnapshot["status"]>("running");
+  const [runStatus, setRunStatus] =
+    useState<SkillRunSnapshot["status"]>("running");
   const [steps, setSteps] = useState<SkillStepState[]>([]);
   const [items, setItems] = useState<SkillFileItem[]>([]);
   const [assertions, setAssertions] = useState<SkillAssertion[]>([]);
+  const [previewBlocks, setPreviewBlocks] = useState<PreviewBlock[]>([]);
+  const [diffs, setDiffs] = useState<DiffItem[]>([]);
   const [summary, setSummary] = useState("");
   const [resolvedOutputDir, setResolvedOutputDir] = useState("");
   const [runError, setRunError] = useState<string | null>(null);
 
-  // Captcha & Manual takeover
-  const [pendingCaptcha, setPendingCaptcha] = useState<CaptchaPromptState | null>(null);
+  // Captcha, manual takeover & human review
+  const [pendingCaptcha, setPendingCaptcha] =
+    useState<CaptchaPromptState | null>(null);
   const [captchaCode, setCaptchaCode] = useState("");
   const [submittingCaptcha, setSubmittingCaptcha] = useState(false);
-  const [manualTakeoverMsg, setManualTakeoverMsg] = useState<string | null>(null);
+  const [manualTakeoverMsg, setManualTakeoverMsg] = useState<string | null>(
+    null
+  );
+  const [pendingReview, setPendingReview] = useState<PendingReview | null>(
+    null
+  );
+  const [softFieldEdits, setSoftFieldEdits] = useState<Record<string, string>>(
+    {}
+  );
+  const [submittingReview, setSubmittingReview] = useState(false);
 
-  // Post-run actions
+  // Post-run
   const [aborting, setAborting] = useState(false);
   const [loggingCompletion, setLoggingCompletion] = useState(false);
   const [loggedDone, setLoggedDone] = useState(false);
 
+  // Import / Zero-Code Auto-Adapter state
+  const [importFilename, setImportFilename] = useState("");
+  const [importRawMd, setImportRawMd] = useState("");
+  const [importPreviewing, setImportPreviewing] = useState(false);
+  const [importPreview, setImportPreview] =
+    useState<ImportPreviewResponse | null>(null);
+  const [importYamlDraft, setImportYamlDraft] = useState("");
+  const [importCommitting, setImportCommitting] = useState(false);
+
   const captchaInputRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const wsCleanupRef = useRef<(() => void) | null>(null);
   const wsOpenRef = useRef(false);
   const runIdRef = useRef<string | null>(null);
@@ -126,20 +159,79 @@ export function SkillDrawer({
     runIdRef.current = runId;
   }, [runId]);
 
+  // Visible skills: all enabled local skills (plus cloud-authorized ordering if present)
+  const visibleSkills = useMemo(() => {
+    const orderMap = new Map<string, number>();
+    authorizedSkills.forEach((s) => orderMap.set(s.skill_id, s.display_order));
+    return [...bridge.localSkills].sort((a, b) => {
+      const oa = orderMap.get(a.id) ?? 100;
+      const ob = orderMap.get(b.id) ?? 100;
+      if (oa !== ob) return oa - ob;
+      return a.name.localeCompare(b.name, "zh-CN");
+    });
+  }, [authorizedSkills, bridge.localSkills]);
+
+  const activeSkill: LocalSkillSummary | null = useMemo(() => {
+    if (!visibleSkills.length) return null;
+    return (
+      visibleSkills.find((s) => s.id === selectedSkillId) || visibleSkills[0]
+    );
+  }, [selectedSkillId, visibleSkills]);
+
+  useEffect(() => {
+    if (open) {
+      setActiveTab(initialTab);
+      if (initialSkillId) {
+        setSelectedSkillId(initialSkillId);
+      }
+    }
+  }, [open, initialSkillId, initialTab]);
+
+  // Populate path_list run param when files were dropped onto Dynamic Island / window
+  useEffect(() => {
+    if (!open || !activeSkill) return;
+    const defaults: Record<string, unknown> = {};
+    for (const field of activeSkill.run_params_schema) {
+      if (field.default !== undefined && field.default !== null) {
+        defaults[field.key] = field.default;
+      }
+      if (
+        field.type === "path_list" &&
+        initialDroppedPaths &&
+        initialDroppedPaths.length > 0
+      ) {
+        defaults[field.key] = initialDroppedPaths;
+      }
+    }
+    setRunParams(defaults);
+  }, [open, activeSkill, initialDroppedPaths]);
+
   const applySnapshot = useCallback((snap: SkillRunSnapshot) => {
     setRunId(snap.run_id);
     setRunStatus(snap.status);
     setSteps(snap.steps || []);
     setItems(snap.items || []);
     setAssertions(snap.assertions || []);
+    setPreviewBlocks(snap.preview_blocks || []);
+    setDiffs(snap.diffs || []);
     setSummary(snap.summary || "");
     setResolvedOutputDir(snap.output_dir || "");
     setRunError(snap.error || null);
     setPendingCaptcha(snap.pending_captcha || null);
+    setPendingReview(snap.pending_review || null);
     setManualTakeoverMsg(
-      snap.manual_takeover_active ? snap.manual_takeover_message || "请在桌面浏览器完成登录" : null
+      snap.manual_takeover_active
+        ? snap.manual_takeover_message || "请在桌面浏览器完成登录"
+        : null
     );
-    if (snap.status === "running") {
+    if (snap.status === "awaiting_review" && snap.pending_review) {
+      const initialSoft: Record<string, string> = {};
+      snap.pending_review.editable_soft_fields.forEach((f) => {
+        initialSoft[f.key] = f.value;
+      });
+      setSoftFieldEdits(initialSoft);
+      setPhase("review");
+    } else if (snap.status === "running") {
       setPhase("running");
     } else {
       setPhase("completed");
@@ -151,6 +243,16 @@ export function SkillDrawer({
     (evt: SkillWsEvent) => {
       if (evt.type === "run_snapshot") {
         applySnapshot(evt.snapshot);
+        return;
+      }
+      if (evt.type === "emergency_stopped") {
+        setPendingCaptcha(null);
+        setPendingReview(null);
+        setManualTakeoverMsg(null);
+        setRunStatus("emergency_stopped");
+        setSummary(evt.reason || "已触发 50ms 物理急停，所有写操作已锁定");
+        setPhase("completed");
+        setAborting(false);
         return;
       }
 
@@ -203,6 +305,21 @@ export function SkillDrawer({
         return;
       }
 
+      if (evt.type === "review_ready") {
+        setPendingReview(evt.review);
+        setAssertions(evt.review.assertions || []);
+        setPreviewBlocks(evt.review.preview_blocks || []);
+        setDiffs(evt.review.diffs || []);
+        const initSoft: Record<string, string> = {};
+        (evt.review.editable_soft_fields || []).forEach((f) => {
+          initSoft[f.key] = f.value;
+        });
+        setSoftFieldEdits(initSoft);
+        setRunStatus("awaiting_review");
+        setPhase("review");
+        return;
+      }
+
       if (evt.type === "file_verified") {
         const nextItem: SkillFileItem = {
           item_index: evt.item_index,
@@ -216,10 +333,7 @@ export function SkillDrawer({
           error_reason: evt.error_reason,
         };
         setItems((prev) => {
-          const exists = prev.some(
-            (i) => i.item_index === nextItem.item_index && i.filename === nextItem.filename
-          );
-          if (exists) return prev;
+          if (prev.some((i) => i.saved_path === nextItem.saved_path)) return prev;
           return [...prev, nextItem];
         });
         return;
@@ -227,11 +341,14 @@ export function SkillDrawer({
 
       if (evt.type === "run_completed") {
         setPendingCaptcha(null);
+        setPendingReview(null);
         setManualTakeoverMsg(null);
         setRunStatus(evt.status);
         setResolvedOutputDir(evt.output_dir || "");
         setSummary(evt.summary || "");
         setAssertions(evt.assertions || []);
+        if (evt.preview_blocks) setPreviewBlocks(evt.preview_blocks);
+        if (evt.diffs) setDiffs(evt.diffs);
         if (Array.isArray(evt.items) && evt.items.length > 0) {
           setItems(evt.items);
         }
@@ -243,47 +360,46 @@ export function SkillDrawer({
     [applySnapshot]
   );
 
-  const loadLocalConfig = useCallback(async () => {
-    if (!bridge.connected || !bridge.authValid) return;
-    setConfigLoading(true);
-    try {
-      const res = await bridge.fetchLocal<LocalSkillConfigResponse>(
-        `/api/skills/${encodeURIComponent(activeSkillId)}/config`
-      );
-      if (res.ok && res.data) {
-        const d = res.data;
-        setJwxtUrl(d.config.jwxt_login_url || "");
-        setUsername(d.config.username || "");
-        setOutputDir(d.config.output_dir || "~/Downloads/Dawn_成绩单");
-        setProfilePreset(d.config.profile_preset || "custom");
-        setHasStoredPassword(Boolean(d.hasPassword));
-        setSiteProfilePath(d.siteProfilePath || "");
-        setIsConfigured(Boolean(d.isConfigured));
-        setPasswordDraft("");
-        setClearPassword(false);
-        setConfigDirty(false);
-        setConfigExpanded(!d.isConfigured);
+  const loadSkillConfig = useCallback(
+    async (skillId: string) => {
+      if (!bridge.connected || !bridge.authValid || !skillId) return;
+      setConfigLoading(true);
+      try {
+        const res = await bridge.fetchLocal<LocalSkillConfigResponse>(
+          `/api/skills/${encodeURIComponent(skillId)}/config`
+        );
+        if (res.ok && res.data) {
+          setConfigValues(res.data.values || {});
+          setSecretKeysSet(res.data.secret_keys_set || []);
+          setIsConfigured(Boolean(res.data.isConfigured));
+          setSecretDrafts({});
+          setClearedSecrets(new Set());
+          setConfigDirty(false);
+          setConfigExpanded(
+            !res.data.isConfigured &&
+              (res.data.local_config_schema || []).length > 0
+          );
+        }
+      } finally {
+        setConfigLoading(false);
       }
-    } finally {
-      setConfigLoading(false);
-    }
-  }, [activeSkillId, bridge]);
+    },
+    [bridge]
+  );
 
-  // Refresh health & local config whenever drawer opens
   useEffect(() => {
     if (!open) return;
     void bridge.refreshHealth().then((ok) => {
-      if (ok) void loadLocalConfig();
+      if (ok && activeSkill) void loadSkillConfig(activeSkill.id);
     });
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (open && bridge.connected && bridge.authValid) {
-      void loadLocalConfig();
+    if (open && bridge.connected && bridge.authValid && activeSkill) {
+      void loadSkillConfig(activeSkill.id);
     }
-  }, [open, bridge.connected, bridge.authValid, loadLocalConfig]);
+  }, [open, bridge.connected, bridge.authValid, activeSkill?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Escape to close (except when captcha input is actively focused during a run)
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -293,7 +409,6 @@ export function SkillDrawer({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [open, onClose]);
 
-  // Maintain WebSocket while drawer is open and bridge is connected, plus polling fallback while running
   useEffect(() => {
     if (!open || !bridge.connected || !bridge.authValid) {
       wsCleanupRef.current?.();
@@ -301,12 +416,10 @@ export function SkillDrawer({
       wsOpenRef.current = false;
       return;
     }
-
     const cleanup = bridge.connectWs(handleWsEvent, (state) => {
       wsOpenRef.current = state === "open";
     });
     wsCleanupRef.current = cleanup;
-
     return () => {
       cleanup?.();
       wsCleanupRef.current = null;
@@ -314,37 +427,39 @@ export function SkillDrawer({
     };
   }, [open, bridge.connected, bridge.authValid, bridge.connectWs, handleWsEvent]);
 
-  // Resilience fallback: poll /api/runs/{run_id} while running so state never stalls if WS drops
+  // Polling fallback if WS drops while running
   useEffect(() => {
-    if (!open || phase !== "running" || !runId || !bridge.connected) return;
+    if (
+      !open ||
+      (phase !== "running" && phase !== "review") ||
+      !runId ||
+      !bridge.connected
+    ) {
+      return;
+    }
     const timer = setInterval(() => {
       if (wsOpenRef.current) return;
       void bridge
         .fetchLocal<SkillRunSnapshot>(`/api/runs/${encodeURIComponent(runId)}`)
         .then((res) => {
-          if (res.ok && res.data) {
-            applySnapshot(res.data);
-          }
+          if (res.ok && res.data) applySnapshot(res.data);
         });
     }, 1200);
     return () => clearInterval(timer);
   }, [open, phase, runId, bridge, applySnapshot]);
 
   async function handleSaveConfig(silent = false): Promise<boolean> {
-    if (configSaving) return false;
+    if (!activeSkill || configSaving) return false;
     setConfigSaving(true);
     try {
       const res = await bridge.fetchLocal<LocalSkillConfigResponse>(
-        `/api/skills/${encodeURIComponent(activeSkillId)}/config`,
+        `/api/skills/${encodeURIComponent(activeSkill.id)}/config`,
         {
           method: "PUT",
           body: JSON.stringify({
-            jwxt_login_url: jwxtUrl.trim(),
-            username: username.trim(),
-            password: passwordDraft.trim() ? passwordDraft : null,
-            clear_password: clearPassword,
-            output_dir: outputDir.trim() || "~/Downloads/Dawn_成绩单",
-            profile_preset: profilePreset,
+            values: configValues,
+            secrets: secretDrafts,
+            clear_secrets: Array.from(clearedSecrets),
           }),
         }
       );
@@ -352,33 +467,43 @@ export function SkillDrawer({
         onNotify(res.error || "保存本机配置失败");
         return false;
       }
-      setJwxtUrl(res.data.config.jwxt_login_url || "");
-      setUsername(res.data.config.username || "");
-      setOutputDir(res.data.config.output_dir || "~/Downloads/Dawn_成绩单");
-      setProfilePreset(res.data.config.profile_preset || "custom");
-      setHasStoredPassword(Boolean(res.data.hasPassword));
+      setConfigValues(res.data.values || {});
+      setSecretKeysSet(res.data.secret_keys_set || []);
       setIsConfigured(Boolean(res.data.isConfigured));
-      setPasswordDraft("");
-      setClearPassword(false);
+      setSecretDrafts({});
+      setClearedSecrets(new Set());
       setConfigDirty(false);
       if (res.data.isConfigured) setConfigExpanded(false);
-      if (!silent) onNotify("教务系统配置已加密存于本机 ~/.dawn/");
+      if (!silent) onNotify("技能本机配置已加密保存");
       return true;
     } finally {
       setConfigSaving(false);
     }
   }
 
-  async function startExecution(onlyItemKeys?: string[]) {
-    if (startingRun) return;
-    if (!semester.trim()) {
-      onNotify("请填写目标学年学期（例如 2026-2027-1）");
-      return;
+  async function startExecution() {
+    if (!activeSkill || startingRun) return;
+    if (
+      activeSkill.local_config_schema.length > 0 &&
+      (configDirty || !isConfigured)
+    ) {
+      const ok = await handleSaveConfig(true);
+      if (!ok) return;
     }
 
-    if (configDirty || !isConfigured) {
-      const saved = await handleSaveConfig(true);
-      if (!saved) return;
+    // Validate required run_params_schema fields
+    for (const field of activeSkill.run_params_schema) {
+      if (!field.required) continue;
+      const v = runParams[field.key];
+      const empty =
+        v === undefined ||
+        v === null ||
+        (typeof v === "string" && !v.trim()) ||
+        (Array.isArray(v) && v.length === 0);
+      if (empty) {
+        onNotify(`请填写必填参数「${field.label}」`);
+        return;
+      }
     }
 
     setStartingRun(true);
@@ -386,9 +511,12 @@ export function SkillDrawer({
     setSteps([]);
     setItems([]);
     setAssertions([]);
+    setPreviewBlocks([]);
+    setDiffs([]);
     setSummary("");
     setRunError(null);
     setPendingCaptcha(null);
+    setPendingReview(null);
     setManualTakeoverMsg(null);
     setAborting(false);
 
@@ -397,27 +525,15 @@ export function SkillDrawer({
         run_id: string;
         skill_id: string;
         status: "running";
-      }>(`/api/skills/${encodeURIComponent(activeSkillId)}/run`, {
+      }>(`/api/skills/${encodeURIComponent(activeSkill.id)}/run`, {
         method: "POST",
-        body: JSON.stringify({
-          params: {
-            semester: semester.trim(),
-            filter_keyword: filterKeyword.trim(),
-            skip_existing: onlyItemKeys ? false : skipExisting,
-            headed_mode: headedMode,
-            profile_preset: profilePreset,
-            ...(onlyItemKeys && onlyItemKeys.length > 0
-              ? { only_item_keys: onlyItemKeys }
-              : {}),
-          },
-        }),
+        body: JSON.stringify({ params: runParams }),
       });
 
       if (!res.ok || !res.data?.run_id) {
-        onNotify(res.error || "启动本地下载任务失败");
+        onNotify(res.error || "启动技能失败");
         return;
       }
-
       runIdRef.current = res.data.run_id;
       setRunId(res.data.run_id);
       setRunStatus("running");
@@ -437,15 +553,18 @@ export function SkillDrawer({
     }
     setSubmittingCaptcha(true);
     try {
-      const res = await bridge.fetchLocal(`/api/runs/${encodeURIComponent(runId)}/captcha`, {
-        method: "POST",
-        body: JSON.stringify({
-          action,
-          code: action === "submit" ? captchaCode.trim() : undefined,
-        }),
-      });
+      const res = await bridge.fetchLocal(
+        `/api/runs/${encodeURIComponent(runId)}/captcha`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            action,
+            code: action === "submit" ? captchaCode.trim() : undefined,
+          }),
+        }
+      );
       if (!res.ok) {
-        onNotify(res.error || "提交验证码操作失败");
+        onNotify(res.error || "提交验证码失败");
         return;
       }
       if (action === "submit") {
@@ -459,51 +578,67 @@ export function SkillDrawer({
     }
   }
 
+  async function handleReviewDecision(approved: boolean) {
+    if (!runId || submittingReview) return;
+    setSubmittingReview(true);
+    try {
+      const res = await bridge.fetchLocal(
+        `/api/runs/${encodeURIComponent(runId)}/commit`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            approved,
+            edited_soft_fields: softFieldEdits,
+          }),
+        }
+      );
+      if (!res.ok) {
+        onNotify(res.error || "红线校验未通过，禁止放行");
+        return;
+      }
+      setPendingReview(null);
+      setPhase("running");
+    } finally {
+      setSubmittingReview(false);
+    }
+  }
+
   async function handleAbort() {
     if (!runId || aborting) return;
     setAborting(true);
-    const res = await bridge.fetchLocal(`/api/runs/${encodeURIComponent(runId)}/abort`, {
-      method: "POST",
-    });
+    const res = await bridge.fetchLocal(
+      `/api/runs/${encodeURIComponent(runId)}/abort`,
+      { method: "POST" }
+    );
     if (!res.ok) {
       setAborting(false);
       onNotify(res.error || "中止任务失败");
     } else {
-      onNotify("正在中止本地下载任务...");
+      onNotify("正在中止本地任务...");
     }
   }
 
-  async function handleOpenFolder() {
-    const folder = resolvedOutputDir || outputDir || "~/Downloads/Dawn_成绩单";
-    const res = await bridge.fetchLocal<{ ok: boolean; opened?: string }>(
-      "/api/system/open-folder",
-      {
-        method: "POST",
-        body: JSON.stringify({ folder_path: folder }),
-      }
-    );
-    if (!res.ok) {
-      onNotify(res.error || "无法打开本地目录");
-    }
+  async function handleOpenFolder(folderPath?: string) {
+    const folder = folderPath || resolvedOutputDir || "~/.dawn";
+    const res = await bridge.fetchLocal("/api/system/open-folder", {
+      method: "POST",
+      body: JSON.stringify({ folder_path: folder }),
+    });
+    if (!res.ok) onNotify(res.error || "无法打开本地目录");
   }
 
   async function handleLogCompletionToBoard() {
-    if (loggingCompletion || loggedDone) return;
+    if (!activeSkill || loggingCompletion || loggedDone) return;
     setLoggingCompletion(true);
     try {
-      const verifiedCount = items.filter((i) => i.status === "verified").length;
-      const skippedCount = items.filter((i) => i.status === "skipped_existing").length;
-      const failedCount = items.filter((i) => i.status === "failed").length;
-
       const res = await fetch("/api/skills/log-completion", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          skill_id: activeSkillId,
-          semester: semester.trim(),
-          verified_count: verifiedCount,
-          skipped_count: skippedCount,
-          failed_count: failedCount,
+          skill_id: activeSkill.id,
+          skill_name: activeSkill.name,
+          summary_title: `已完成本地技能：${activeSkill.name}`,
+          summary_note: summary || `输出 ${items.length} 个本地文件`,
         }),
       });
       const json = (await res.json().catch(() => ({}))) as { error?: string };
@@ -521,10 +656,120 @@ export function SkillDrawer({
     }
   }
 
-  const failedItems = useMemo(
-    () => items.filter((i) => i.status === "failed"),
-    [items]
-  );
+  async function handleUninstallSkill(skill: LocalSkillSummary) {
+    const res = await bridge.fetchLocal(
+      `/api/skills/${encodeURIComponent(skill.id)}`,
+      { method: "DELETE" }
+    );
+    if (res.ok) {
+      onNotify(`已卸载技能「${skill.name}」`);
+      const next = await bridge.refreshSkills();
+      setSelectedSkillId(next[0]?.id || "");
+      setPhase("idle");
+    } else {
+      onNotify(res.error || "卸载失败");
+    }
+  }
+
+  // --- Zero-Code Skill Package Upload & Auto-Adapt ---
+
+  async function handleUploadFile(file: File) {
+    setImportPreviewing(true);
+    setImportFilename(file.name);
+    setImportPreview(null);
+    try {
+      const arrayBuf = await file.arrayBuffer();
+      const bytes = new Uint8Array(arrayBuf);
+      let binary = "";
+      const chunk = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunk) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+      }
+      const b64 = btoa(binary);
+      const res = await bridge.fetchLocal<ImportPreviewResponse>(
+        "/api/skills/import/preview",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            filename: file.name,
+            content_base64: b64,
+          }),
+        }
+      );
+      if (!res.ok || !res.data) {
+        onNotify(res.error || "读取与适配技能包失败");
+        return;
+      }
+      setImportPreview(res.data);
+      setImportYamlDraft(res.data.manifest_yaml);
+      onNotify("已自动阅读并完成技能清单适配，请确认后安装");
+    } finally {
+      setImportPreviewing(false);
+    }
+  }
+
+  async function handlePreviewPastedMarkdown() {
+    if (!importRawMd.trim()) {
+      onNotify("请粘贴 SKILL.md 说明书内容或上传技能包");
+      return;
+    }
+    setImportPreviewing(true);
+    setImportPreview(null);
+    try {
+      const res = await bridge.fetchLocal<ImportPreviewResponse>(
+        "/api/skills/import/preview",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            filename: importFilename.trim() || "SKILL.md",
+            raw_text: importRawMd,
+          }),
+        }
+      );
+      if (!res.ok || !res.data) {
+        onNotify(res.error || "自动解析 SKILL.md 失败");
+        return;
+      }
+      setImportPreview(res.data);
+      setImportYamlDraft(res.data.manifest_yaml);
+      onNotify("已自动阅读并生成标准 skill.yaml");
+    } finally {
+      setImportPreviewing(false);
+    }
+  }
+
+  async function handleCommitImport() {
+    if (!importPreview || importCommitting) return;
+    setImportCommitting(true);
+    try {
+      const res = await bridge.fetchLocal<{
+        ok: boolean;
+        skill: LocalSkillSummary;
+      }>("/api/skills/import/commit", {
+        method: "POST",
+        body: JSON.stringify({
+          staging_id: importPreview.staging_id,
+          manifest_yaml: importYamlDraft,
+          overwrite: true,
+        }),
+      });
+      if (!res.ok || !res.data?.skill) {
+        onNotify(res.error || "安装技能失败");
+        return;
+      }
+      const installed = res.data.skill;
+      await bridge.refreshSkills();
+      setSelectedSkillId(installed.id);
+      setImportPreview(null);
+      setImportRawMd("");
+      setImportFilename("");
+      setPhase("idle");
+      setActiveTab("run");
+      onNotify(`技能「${installed.name}」已热加载上线，可直接使用`);
+    } finally {
+      setImportCommitting(false);
+    }
+  }
 
   const engineReady = bridge.connected && bridge.authValid;
 
@@ -547,54 +792,90 @@ export function SkillDrawer({
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
             transition={{ type: "spring", stiffness: 320, damping: 32 }}
-            className="relative z-10 w-full max-w-[540px] h-full bg-[#FAF6F0]/95 backdrop-blur-xl border-l border-[rgba(31,28,24,0.08)] shadow-2xl flex flex-col"
+            className="relative z-10 w-full max-w-[560px] h-full bg-[#FAF6F0]/95 backdrop-blur-xl border-l border-[rgba(31,28,24,0.08)] shadow-2xl flex flex-col"
           >
             {/* Header */}
-            <div className="px-6 pt-5 pb-4 border-b border-[rgba(31,28,24,0.06)] flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <BookOpen size={17} strokeWidth={1.6} className="text-[#D46A43] shrink-0" />
-                  <h2 className="font-serif-journal text-[20px] font-semibold text-[#1F1C18] truncate">
-                    教务系统批量下载成绩单
-                  </h2>
-                </div>
-                <div className="mt-1.5 flex items-center gap-2 flex-wrap">
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#EEF3EF] border border-[#6B7C6E]/25 text-[11px] font-medium text-[#4A5E4E]">
-                    <Lock size={11} strokeWidth={1.8} />
-                    <span>纯本地执行 · 密码与成绩单不出本机</span>
-                  </span>
-                  <span
-                    className={`inline-flex items-center gap-1.5 text-[11px] ${
-                      engineReady ? "text-[#526556]" : "text-[#8A8075]"
-                    }`}
-                  >
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full ${
-                        engineReady ? "bg-[#6B7C6E]" : "bg-[#9A9084]"
-                      }`}
+            <div className="px-6 pt-5 pb-3.5 border-b border-[rgba(31,28,24,0.06)] space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <BookOpen
+                      size={17}
+                      strokeWidth={1.6}
+                      className="text-[#D46A43] shrink-0"
                     />
-                    {engineReady
-                      ? `本机引擎在线 v${bridge.engineVersion || "0.2.0"}`
-                      : bridge.connected
-                        ? "引擎待验证令牌"
-                        : "本机引擎未连接"}
-                  </span>
+                    <h2 className="font-serif-journal text-[20px] font-semibold text-[#1F1C18] truncate">
+                      技能手札 · 本地运行时
+                    </h2>
+                  </div>
+                  <div className="mt-1 flex items-center gap-2 flex-wrap text-[11px]">
+                    <span
+                      className={`inline-flex items-center gap-1.5 ${
+                        engineReady ? "text-[#3F5343]" : "text-[#8A8075]"
+                      }`}
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          engineReady ? "bg-[#6B7C6E]" : "bg-[#9A9084]"
+                        }`}
+                      />
+                      {engineReady
+                        ? `L1 / L2 / L3 底座在线 v${bridge.engineVersion || "1.1.0"}`
+                        : bridge.connected
+                          ? "引擎待验证令牌"
+                          : "本机引擎未连接"}
+                    </span>
+                    {engineReady && (
+                      <span className="px-2 py-0.5 rounded-full bg-[#EEF3EF] text-[#3F5343] font-medium">
+                        {visibleSkills.length} 个已挂载技能
+                      </span>
+                    )}
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="关闭技能抽屉"
+                  className="w-8 h-8 rounded-full bg-white/80 hover:bg-white border border-[rgba(31,28,24,0.08)] text-[#635B52] hover:text-[#1F1C18] flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                >
+                  <X size={15} strokeWidth={1.7} />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="关闭技能抽屉"
-                className="w-8 h-8 rounded-full bg-white/80 hover:bg-white border border-[rgba(31,28,24,0.08)] text-[#635B52] hover:text-[#1F1C18] flex items-center justify-center cursor-pointer transition-colors shrink-0"
-              >
-                <X size={15} strokeWidth={1.7} />
-              </button>
+
+              {/* 3 Clean Tabs */}
+              <div className="inline-flex items-center p-1 rounded-full bg-[#EFECE5]/90 border border-[rgba(31,28,24,0.06)]">
+                {(
+                  [
+                    { id: "run", label: "技能执行", icon: Layers },
+                    { id: "import", label: "上传适配 Skill", icon: Upload },
+                    { id: "diagnostics", label: "引擎与体检", icon: Activity },
+                  ] as const
+                ).map((t) => {
+                  const Icon = t.icon;
+                  const active = activeTab === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setActiveTab(t.id)}
+                      className={`h-[30px] px-3 rounded-full text-[12px] font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+                        active
+                          ? "bg-white text-[#1F1C18] shadow-2xs"
+                          : "text-[#635B52] hover:text-[#1F1C18]"
+                      }`}
+                    >
+                      <Icon size={12.5} strokeWidth={1.7} />
+                      <span>{t.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Body */}
             <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
               {!engineReady ? (
-                /* Graceful offline guidance card */
+                /* Graceful offline guidance */
                 <div className="rounded-[18px] bg-white border border-[rgba(31,28,24,0.07)] p-5 space-y-3.5 shadow-2xs">
                   <div className="flex items-start gap-3">
                     <div className="w-9 h-9 rounded-2xl bg-[#FAF6F0] border border-[rgba(31,28,24,0.07)] flex items-center justify-center text-[#635B52] shrink-0">
@@ -604,12 +885,12 @@ export function SkillDrawer({
                       <h3 className="text-[14px] font-semibold text-[#1F1C18]">
                         {bridge.connected && !bridge.authValid
                           ? "已检测到本地技能引擎，尚未通过令牌握手"
-                          : "当前在浏览器模式，请打开 Mac 版 Dawn 桌面端"}
+                          : "当前在纯网页模式，请打开 Mac 版 Dawn 桌面端"}
                       </h3>
                       <p className="text-[12.5px] leading-relaxed text-[#635B52]">
                         {bridge.connected && !bridge.authValid
                           ? "本地引擎正在 127.0.0.1:8765 运行，但缺少匹配的桥接令牌。请在 Mac 桌面端打开，或在本地开发设置中填入 DAWN_BRIDGE_TOKEN。"
-                          : "为保障教务账号密码与学生成绩单 100% 留在本机不入云，该技能仅通过 Mac 桌面端托管的本地高精度引擎运行。"}
+                          : "Dawn 本地技能运行时由 Mac 桌面端托管，提供 L1 本地文件、L2 持久化浏览器与 L3 原生桌面操控能力；凭证与 Cookie 仅存本机。"}
                       </p>
                     </div>
                   </div>
@@ -641,675 +922,871 @@ export function SkillDrawer({
                     )}
                   </div>
                 </div>
-              ) : phase === "idle" ? (
-                /* View 1: Config & Launch */
-                <>
-                  {/* Collapsible Local JWXT Config Card */}
-                  <div className="rounded-[18px] bg-white border border-[rgba(31,28,24,0.07)] shadow-2xs overflow-hidden">
+              ) : activeTab === "diagnostics" ? (
+                <FoundationDiagnosticsPanel
+                  bridge={bridge}
+                  onNotify={onNotify}
+                />
+              ) : activeTab === "import" ? (
+                /* Zero-Code Skill Package Upload & Auto-Adapter */
+                <div className="space-y-4">
+                  <div className="rounded-[18px] bg-white border border-[rgba(31,28,24,0.07)] p-4 space-y-3 shadow-2xs">
+                    <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[#1F1C18]">
+                      <Sparkles size={15} className="text-[#D46A43]" />
+                      <span>上传封装好的 Skill 包，基座自动阅读并适配</span>
+                    </div>
+                    <p className="text-[12px] leading-relaxed text-[#635B52]">
+                      支持上传 <code className="px-1 py-0.5 rounded bg-[#FAF6F0]">.zip</code> 技能包、标准{" "}
+                      <code className="px-1 py-0.5 rounded bg-[#FAF6F0]">SKILL.md</code> 说明书或{" "}
+                      <code className="px-1 py-0.5 rounded bg-[#FAF6F0]">skill.yaml</code>
+                      。无需手写前端或 Swift 代码：含 <code className="px-1 py-0.5 rounded bg-[#FAF6F0]">executor.py</code> 自动热加载，纯{" "}
+                      <code className="px-1 py-0.5 rounded bg-[#FAF6F0]">SKILL.md</code> 自动生成表单并由 L1/L2/L3 工具引擎直接驱动。
+                    </p>
+
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept=".zip,.dawn-skill,.md,.yaml,.yml,.txt"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) void handleUploadFile(f);
+                        e.target.value = "";
+                      }}
+                    />
+
                     <button
                       type="button"
-                      onClick={() => setConfigExpanded((v) => !v)}
-                      className="w-full px-4 py-3.5 flex items-center justify-between gap-2 text-left hover:bg-[#FAF6F0]/50 transition-colors cursor-pointer"
+                      disabled={importPreviewing}
+                      onClick={() => fileInputRef.current?.click()}
+                      className="w-full py-6 px-4 rounded-2xl border-2 border-dashed border-[rgba(212,106,67,0.32)] bg-[#FAF6F0]/70 hover:bg-[#FDF6EE] transition-colors flex flex-col items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
                     >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="text-[13.5px] font-semibold text-[#1F1C18]">
-                            本机教务系统配置
-                          </span>
-                          <span
-                            className={`text-[11px] px-2 py-0.5 rounded-full ${
-                              isConfigured
-                                ? "bg-[#EEF3EF] text-[#4A5E4E]"
-                                : "bg-[#FDF4E6] text-[#B57622]"
+                      {importPreviewing ? (
+                        <Loader2
+                          size={22}
+                          className="text-[#D46A43] animate-spin"
+                        />
+                      ) : (
+                        <FileUp
+                          size={22}
+                          strokeWidth={1.6}
+                          className="text-[#D46A43]"
+                        />
+                      )}
+                      <span className="text-[13px] font-medium text-[#1F1C18]">
+                        {importPreviewing
+                          ? "正在自动阅读并适配技能清单..."
+                          : "点击选择 .zip 技能包或 SKILL.md 文件"}
+                      </span>
+                      <span className="text-[11px] text-[#8A8075]">
+                        安装至本机 ~/.dawn/installed_skills/，热加载即刻可用
+                      </span>
+                    </button>
+
+                    <div className="space-y-1.5 pt-1">
+                      <label className="text-[11.5px] font-medium text-[#635B52]">
+                        或直接粘贴 SKILL.md 说明书文本：
+                      </label>
+                      <textarea
+                        rows={4}
+                        value={importRawMd}
+                        onChange={(e) => setImportRawMd(e.target.value)}
+                        placeholder={"# 我的业务技能\n说明这个技能的目标、输入文件、处理规则和输出要求..."}
+                        className="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[rgba(31,28,24,0.08)] text-[12px] text-[#1F1C18] placeholder:text-[#9A9084] focus:outline-none"
+                      />
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          disabled={importPreviewing || !importRawMd.trim()}
+                          onClick={() => void handlePreviewPastedMarkdown()}
+                          className="h-[32px] px-3.5 rounded-full bg-[#1F1C18] text-[#FAF6F0] text-[11.5px] font-medium cursor-pointer disabled:opacity-45"
+                        >
+                          自动阅读并生成适配清单
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Adaptation Preview & 1-Click Install */}
+                  {importPreview && (
+                    <div className="rounded-[18px] bg-white border border-[#6B7C6E]/30 p-4 space-y-3 shadow-2xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="text-[13px] font-semibold text-[#1F1C18]">
+                          自动适配报告 · {importFilename || "SKILL.md"}
+                        </div>
+                        <span className="px-2 py-0.5 rounded-full bg-[#EEF3EF] text-[#3F5343] text-[11px] font-medium">
+                          {modeBadge(importPreview.detected_mode)}
+                        </span>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        {importPreview.adapt_checks.map((c) => (
+                          <div
+                            key={c.id}
+                            className="flex items-start gap-2 text-[11.5px]"
+                          >
+                            {c.ok ? (
+                              <CheckCircle2
+                                size={13}
+                                className="text-[#526556] mt-0.5 shrink-0"
+                              />
+                            ) : (
+                              <AlertTriangle
+                                size={13}
+                                className="text-[#E5A24B] mt-0.5 shrink-0"
+                              />
+                            )}
+                            <div>
+                              <span className="font-medium text-[#1F1C18]">
+                                {c.label}
+                              </span>
+                              {c.detail && (
+                                <span className="text-[#635B52] ml-1.5">
+                                  — {c.detail}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      {importPreview.warnings.length > 0 && (
+                        <div className="rounded-xl bg-[#FDF4E6] border border-[#E5A24B]/30 px-3 py-2 text-[11.5px] text-[#8A5A2B] space-y-0.5">
+                          {importPreview.warnings.map((w, i) => (
+                            <p key={i}>• {w}</p>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-medium text-[#635B52]">
+                          自动生成的 skill.yaml（可按需微调后安装）：
+                        </label>
+                        <textarea
+                          rows={8}
+                          value={importYamlDraft}
+                          onChange={(e) => setImportYamlDraft(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[rgba(31,28,24,0.08)] font-mono text-[11px] text-[#1F1C18] focus:outline-none"
+                        />
+                      </div>
+
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setImportPreview(null)}
+                          className="h-[34px] px-3.5 rounded-full bg-[#FAF6F0] text-[#635B52] text-[12px] cursor-pointer"
+                        >
+                          取消
+                        </button>
+                        <button
+                          type="button"
+                          disabled={importCommitting}
+                          onClick={() => void handleCommitImport()}
+                          className="h-[34px] px-4 rounded-full bg-[#1F1C18] hover:bg-[#332E28] text-[#FAF6F0] text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          {importCommitting ? (
+                            <Loader2 size={12} className="animate-spin" />
+                          ) : (
+                            <Check size={12} />
+                          )}
+                          <span>确认安装并立即启用</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : !activeSkill ? (
+                /* Clean Empty State (Zero Pre-baked Business Skills) */
+                <div className="rounded-[18px] bg-white border border-[rgba(31,28,24,0.07)] p-6 text-center space-y-4 shadow-2xs">
+                  <div className="w-11 h-11 rounded-2xl bg-[#EEF3EF] text-[#526556] mx-auto flex items-center justify-center">
+                    <ShieldCheck size={22} strokeWidth={1.6} />
+                  </div>
+                  <div className="space-y-1">
+                    <h3 className="font-serif-journal text-[17px] font-semibold text-[#1F1C18]">
+                      底座引擎已就绪（L1 / L2 / L3 在线）
+                    </h3>
+                    <p className="text-[12.5px] text-[#635B52] leading-relaxed max-w-[360px] mx-auto">
+                      当前尚未挂载具体业务技能。你可以直接上传封装好的{" "}
+                      <code className="px-1 rounded bg-[#FAF6F0]">.zip</code> 或{" "}
+                      <code className="px-1 rounded bg-[#FAF6F0]">SKILL.md</code>{" "}
+                      技能包自动适配，或先运行一键底座体检。
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-center gap-2 pt-1 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("import")}
+                      className="h-[36px] px-4 rounded-full bg-[#1F1C18] hover:bg-[#332E28] text-[#FAF6F0] text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Upload size={13} />
+                      <span>上传并适配首个 Skill</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("diagnostics")}
+                      className="h-[36px] px-4 rounded-full bg-[#FAF6F0] hover:bg-[#EFECE5] border border-[rgba(31,28,24,0.08)] text-[12px] text-[#3F3A34] inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Activity size={13} />
+                      <span>打开底座能力体检台</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                /* Generic Schema-Driven Skill Execution Workspace */
+                <>
+                  {/* Skill Switcher Pills */}
+                  {visibleSkills.length > 0 && (
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {visibleSkills.map((sk) => {
+                        const selected = sk.id === activeSkill.id;
+                        return (
+                          <button
+                            key={sk.id}
+                            type="button"
+                            disabled={phase === "running"}
+                            onClick={() => {
+                              setSelectedSkillId(sk.id);
+                              setPhase("idle");
+                            }}
+                            className={`h-[30px] px-3 rounded-full text-[12px] font-medium inline-flex items-center gap-1.5 border transition-all cursor-pointer ${
+                              selected
+                                ? "bg-[#1F1C18] text-[#FAF6F0] border-[#1F1C18]"
+                                : "bg-white text-[#4E4A45] border-[rgba(31,28,24,0.08)] hover:border-[#1F1C18]/30"
                             }`}
                           >
-                            {isConfigured ? "已加密就绪" : "待首次配置"}
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{ backgroundColor: sk.dewdrop_color }}
+                            />
+                            <span>{sk.name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Active Skill Summary Header Card */}
+                  <div className="rounded-[18px] bg-white border border-[rgba(31,28,24,0.07)] p-4 space-y-2 shadow-2xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="text-[14.5px] font-semibold text-[#1F1C18]">
+                            {activeSkill.name}
+                          </h3>
+                          <span className="text-[10.5px] px-2 py-0.5 rounded-full bg-[#FAF6F0] border border-[rgba(31,28,24,0.07)] text-[#635B52]">
+                            {modeBadge(activeSkill.execution_mode)}
                           </span>
+                          {activeSkill.required_layers.map((layer) => (
+                            <span
+                              key={layer}
+                              className="text-[10.5px] px-1.5 py-0.5 rounded bg-[#EEF3EF] text-[#3F5343] font-mono"
+                            >
+                              {layer}
+                            </span>
+                          ))}
                         </div>
-                        {!configExpanded && (
-                          <p className="text-[11.5px] text-[#8A8075] truncate mt-0.5">
-                            {profilePreset === "mock_demo"
-                              ? "模拟靶场"
-                              : profilePreset}{" "}
-                            · {username || "未填工号"} · {outputDir}
+                        {activeSkill.short_desc && (
+                          <p className="text-[12px] text-[#635B52] mt-1">
+                            {activeSkill.short_desc}
                           </p>
                         )}
                       </div>
-                      {configExpanded ? (
-                        <ChevronUp size={15} className="text-[#8A8075] shrink-0" />
-                      ) : (
-                        <ChevronDown size={15} className="text-[#8A8075] shrink-0" />
+                      {activeSkill.source === "installed" && phase === "idle" && (
+                        <button
+                          type="button"
+                          onClick={() => void handleUninstallSkill(activeSkill)}
+                          title="卸载该技能"
+                          className="p-1.5 rounded-lg text-[#9A9084] hover:text-[#D46A43] hover:bg-[#FBEFE9] transition-colors cursor-pointer shrink-0"
+                        >
+                          <Trash2 size={14} />
+                        </button>
                       )}
-                    </button>
+                    </div>
+                  </div>
 
-                    {configExpanded && (
-                      <div className="px-4 pb-4 pt-1 border-t border-[rgba(31,28,24,0.05)] space-y-3">
-                        {configLoading ? (
-                          <div className="py-4 flex items-center gap-2 text-[12px] text-[#8A8075]">
-                            <Loader2 size={13} className="animate-spin" />
-                            <span>读取本机配置中...</span>
-                          </div>
-                        ) : (
-                          <>
-                            <div className="space-y-1">
-                              <label className="text-[11.5px] font-medium text-[#635B52]">
-                                教务系统适配配置
-                              </label>
-                              <select
-                                value={profilePreset}
-                                onChange={(e) => {
-                                  const next = e.target.value;
-                                  setProfilePreset(next);
-                                  setConfigDirty(true);
-                                  if (next === "mock_demo" && !jwxtUrl.trim()) {
-                                    setJwxtUrl("http://127.0.0.1:18999/login");
-                                  }
-                                }}
-                                className="w-full h-[36px] px-3 rounded-xl bg-[#FAF6F0] border border-[rgba(31,28,24,0.08)] text-[12.5px] text-[#1F1C18] focus:outline-none"
+                  {phase === "idle" ? (
+                    <>
+                      {/* Optional Collapsible Local Config Schema Card */}
+                      {activeSkill.local_config_schema.length > 0 && (
+                        <div className="rounded-[18px] bg-white border border-[rgba(31,28,24,0.07)] shadow-2xs overflow-hidden">
+                          <button
+                            type="button"
+                            onClick={() => setConfigExpanded((v) => !v)}
+                            className="w-full px-4 py-3.5 flex items-center justify-between gap-2 text-left hover:bg-[#FAF6F0]/50 cursor-pointer"
+                          >
+                            <div className="flex items-center gap-2">
+                              <span className="text-[13px] font-semibold text-[#1F1C18]">
+                                本机技能配置
+                              </span>
+                              <span
+                                className={`text-[10.5px] px-2 py-0.5 rounded-full ${
+                                  isConfigured
+                                    ? "bg-[#EEF3EF] text-[#3F5343]"
+                                    : "bg-[#FDF4E6] text-[#B57622]"
+                                }`}
                               >
-                                {PROFILE_PRESETS.map((p) => (
-                                  <option key={p.id} value={p.id}>
-                                    {p.label}
-                                  </option>
-                                ))}
-                              </select>
+                                {isConfigured ? "已就绪" : "待配置"}
+                              </span>
                             </div>
+                            {configExpanded ? (
+                              <ChevronUp size={15} className="text-[#8A8075]" />
+                            ) : (
+                              <ChevronDown size={15} className="text-[#8A8075]" />
+                            )}
+                          </button>
 
-                            <div className="space-y-1">
-                              <label className="text-[11.5px] font-medium text-[#635B52]">
-                                教务系统登录网址
-                              </label>
-                              <input
-                                type="url"
-                                value={jwxtUrl}
-                                onChange={(e) => {
-                                  setJwxtUrl(e.target.value);
-                                  setConfigDirty(true);
-                                }}
-                                placeholder={
-                                  profilePreset === "mock_demo"
-                                    ? "http://127.0.0.1:18999/login"
-                                    : "https://jwxt.xxx.edu.cn/login"
-                                }
-                                className="w-full h-[36px] px-3 rounded-xl bg-[#FAF6F0] border border-[rgba(31,28,24,0.08)] text-[12.5px] text-[#1F1C18] placeholder:text-[#9A9084] focus:outline-none focus:border-[#1F1C18]/30"
-                              />
-                            </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                              <div className="space-y-1">
-                                <label className="text-[11.5px] font-medium text-[#635B52]">
-                                  教务工号 / 账号
-                                </label>
-                                <input
-                                  type="text"
-                                  value={username}
-                                  onChange={(e) => {
-                                    setUsername(e.target.value);
-                                    setConfigDirty(true);
-                                  }}
-                                  placeholder={
-                                    profilePreset === "mock_demo"
-                                      ? "teacher01"
-                                      : "输入教师工号"
-                                  }
-                                  className="w-full h-[36px] px-3 rounded-xl bg-[#FAF6F0] border border-[rgba(31,28,24,0.08)] text-[12.5px] text-[#1F1C18] placeholder:text-[#9A9084] focus:outline-none focus:border-[#1F1C18]/30"
-                                />
-                              </div>
-
-                              <div className="space-y-1">
-                                <div className="flex items-center justify-between">
-                                  <label className="text-[11.5px] font-medium text-[#635B52]">
-                                    登录密码（本机加密）
-                                  </label>
-                                  {hasStoredPassword && !clearPassword && (
+                          {configExpanded && (
+                            <div className="px-4 pb-4 pt-2 border-t border-[rgba(31,28,24,0.05)] space-y-3">
+                              {configLoading ? (
+                                <div className="py-3 flex items-center gap-2 text-[12px] text-[#8A8075]">
+                                  <Loader2 size={13} className="animate-spin" />
+                                  <span>读取配置中...</span>
+                                </div>
+                              ) : (
+                                <>
+                                  <SchemaFormRenderer
+                                    fields={activeSkill.local_config_schema}
+                                    values={configValues}
+                                    onChange={(k, v) => {
+                                      setConfigValues((prev) => ({
+                                        ...prev,
+                                        [k]: v,
+                                      }));
+                                      setConfigDirty(true);
+                                    }}
+                                    secretKeysSet={secretKeysSet}
+                                    secretDrafts={secretDrafts}
+                                    clearedSecrets={clearedSecrets}
+                                    onSecretDraftChange={(k, v) => {
+                                      setSecretDrafts((prev) => ({
+                                        ...prev,
+                                        [k]: v,
+                                      }));
+                                      setConfigDirty(true);
+                                    }}
+                                    onToggleClearSecret={(k, clr) => {
+                                      setClearedSecrets((prev) => {
+                                        const next = new Set(prev);
+                                        if (clr) next.add(k);
+                                        else next.delete(k);
+                                        return next;
+                                      });
+                                      setConfigDirty(true);
+                                    }}
+                                  />
+                                  <div className="flex justify-end">
                                     <button
                                       type="button"
-                                      onClick={() => {
-                                        setClearPassword(true);
-                                        setPasswordDraft("");
-                                        setConfigDirty(true);
-                                      }}
-                                      className="text-[11px] text-[#D46A43] hover:underline cursor-pointer"
+                                      disabled={configSaving}
+                                      onClick={() => void handleSaveConfig(false)}
+                                      className="h-[32px] px-4 rounded-full bg-[#1F1C18] text-[#FAF6F0] text-[11.5px] font-medium cursor-pointer disabled:opacity-50"
                                     >
-                                      清除密码
+                                      {configSaving ? "保存中..." : "保存本机配置"}
                                     </button>
-                                  )}
-                                </div>
-                                <input
-                                  type="password"
-                                  autoComplete="new-password"
-                                  value={passwordDraft}
-                                  onChange={(e) => {
-                                    setPasswordDraft(e.target.value);
-                                    if (e.target.value) setClearPassword(false);
-                                    setConfigDirty(true);
-                                  }}
-                                  placeholder={
-                                    hasStoredPassword && !clearPassword
-                                      ? "已加密保存 · 留空不变"
-                                      : clearPassword
-                                        ? "保存后清除"
-                                        : profilePreset === "mock_demo"
-                                          ? "dawn2026"
-                                          : "输入教务系统密码"
-                                  }
-                                  className="w-full h-[36px] px-3 rounded-xl bg-[#FAF6F0] border border-[rgba(31,28,24,0.08)] text-[12.5px] text-[#1F1C18] placeholder:text-[#9A9084] focus:outline-none focus:border-[#1F1C18]/30"
-                                />
-                              </div>
-                            </div>
-
-                            <div className="space-y-1">
-                              <label className="text-[11.5px] font-medium text-[#635B52]">
-                                成绩单保存目录
-                              </label>
-                              <input
-                                type="text"
-                                value={outputDir}
-                                onChange={(e) => {
-                                  setOutputDir(e.target.value);
-                                  setConfigDirty(true);
-                                }}
-                                placeholder="~/Downloads/Dawn_成绩单"
-                                className="w-full h-[36px] px-3 rounded-xl bg-[#FAF6F0] border border-[rgba(31,28,24,0.08)] text-[12.5px] text-[#1F1C18] placeholder:text-[#9A9084] focus:outline-none focus:border-[#1F1C18]/30"
-                              />
-                            </div>
-
-                            <div className="flex items-center justify-between gap-2 pt-1">
-                              <span className="text-[11px] text-[#8A8075] truncate">
-                                {siteProfilePath
-                                  ? `选择器文件：~/.dawn/skills/.../site_profile.yaml`
-                                  : "密码仅经 Fernet 加密存于 ~/.dawn/secrets.enc"}
-                              </span>
-                              <button
-                                type="button"
-                                disabled={configSaving}
-                                onClick={() => void handleSaveConfig(false)}
-                                className="h-[32px] px-3.5 rounded-full bg-[#FAF6F0] hover:bg-[#EFECE5] border border-[rgba(31,28,24,0.1)] text-[12px] font-medium text-[#1F1C18] inline-flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50"
-                              >
-                                {configSaving ? (
-                                  <Loader2 size={12} className="animate-spin" />
-                                ) : (
-                                  <Check size={12} />
-                                )}
-                                <span>保存本机配置</span>
-                              </button>
-                            </div>
-                          </>
-                        )}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Run Parameters Card */}
-                  <div className="rounded-[18px] bg-white border border-[rgba(31,28,24,0.07)] p-4 space-y-3.5 shadow-2xs">
-                    <div className="text-[13.5px] font-semibold text-[#1F1C18]">
-                      本次下载参数
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <div className="space-y-1">
-                        <label className="text-[11.5px] font-medium text-[#635B52]">
-                          目标学年学期
-                        </label>
-                        <input
-                          type="text"
-                          value={semester}
-                          onChange={(e) => setSemester(e.target.value)}
-                          placeholder="例如：2026-2027-1"
-                          className="w-full h-[36px] px-3 rounded-xl bg-[#FAF6F0] border border-[rgba(31,28,24,0.08)] text-[12.5px] text-[#1F1C18] placeholder:text-[#9A9084] focus:outline-none focus:border-[#1F1C18]/30"
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <label className="text-[11.5px] font-medium text-[#635B52]">
-                          课程或班级筛选（选填）
-                        </label>
-                        <input
-                          type="text"
-                          value={filterKeyword}
-                          onChange={(e) => setFilterKeyword(e.target.value)}
-                          placeholder="留空则下载全部"
-                          className="w-full h-[36px] px-3 rounded-xl bg-[#FAF6F0] border border-[rgba(31,28,24,0.08)] text-[12.5px] text-[#1F1C18] placeholder:text-[#9A9084] focus:outline-none focus:border-[#1F1C18]/30"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="space-y-2 pt-0.5">
-                      <label className="flex items-center gap-2.5 text-[12.5px] text-[#4E4A45] cursor-pointer select-none">
-                        <input
-                          type="checkbox"
-                          checked={skipExisting}
-                          onChange={(e) => setSkipExisting(e.target.checked)}
-                          className="w-4 h-4 accent-[#1F1C18] rounded cursor-pointer"
-                        />
-                        <span>跳过已校验存在的本地文件（断点续传）</span>
-                      </label>
-                      <label className="flex items-center gap-2.5 text-[12.5px] text-[#4E4A45] cursor-pointer select-none">
-                        <input
-                          type="checkbox"
-                          checked={headedMode}
-                          onChange={(e) => setHeadedMode(e.target.checked)}
-                          className="w-4 h-4 accent-[#1F1C18] rounded cursor-pointer"
-                        />
-                        <span>显示浏览器窗口（首次适配或滑块验证时开启）</span>
-                      </label>
-                    </div>
-                  </div>
-                </>
-              ) : (
-                /* View 2 & 3: Running / Completed */
-                <>
-                  {/* Completion Verification Pass (自动校验通关单) */}
-                  {phase === "completed" && (
-                    <div className="rounded-[18px] bg-white border border-[rgba(31,28,24,0.08)] p-4 space-y-3 shadow-2xs">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <ShieldCheck
-                            size={16}
-                            className={
-                              runStatus === "success"
-                                ? "text-[#6B7C6E]"
-                                : runStatus === "partial_success"
-                                  ? "text-[#E5A24B]"
-                                  : "text-[#D46A43]"
-                            }
-                          />
-                          <h3 className="text-[14px] font-semibold text-[#1F1C18]">
-                            自动校验通关单
-                          </h3>
-                        </div>
-                        <span
-                          className={`text-[11px] font-medium px-2.5 py-0.5 rounded-full ${
-                            runStatus === "success"
-                              ? "bg-[#EEF3EF] text-[#3F5343]"
-                              : runStatus === "partial_success"
-                                ? "bg-[#FDF4E6] text-[#9E6418]"
-                                : "bg-[#FBEFE9] text-[#A54A2A]"
-                          }`}
-                        >
-                          {runStatus === "success"
-                            ? "全部通关"
-                            : runStatus === "partial_success"
-                              ? "部分通过"
-                              : runStatus === "aborted"
-                                ? "已紧急中止"
-                                : "执行失败"}
-                        </span>
-                      </div>
-
-                      {summary && (
-                        <p className="text-[12.5px] leading-relaxed text-[#4E4A45]">
-                          {summary}
-                        </p>
-                      )}
-
-                      {runError && (
-                        <div className="rounded-xl bg-[#FBEFE9] border border-[#D46A43]/25 px-3 py-2 text-[12px] text-[#A54A2A]">
-                          {runError}
-                        </div>
-                      )}
-
-                      <div className="space-y-1.5">
-                        {assertions.map((a) => (
-                          <div
-                            key={a.id}
-                            className={`rounded-xl px-3 py-2 border text-[12px] flex items-start gap-2 ${
-                              a.passed
-                                ? "bg-[#EEF3EF]/80 border-[#6B7C6E]/25 text-[#3F5343]"
-                                : "bg-[#FBEFE9] border-[#D46A43]/30 text-[#A54A2A]"
-                            }`}
-                          >
-                            {a.passed ? (
-                              <CheckCircle2 size={14} className="shrink-0 mt-0.5" />
-                            ) : (
-                              <XCircle size={14} className="shrink-0 mt-0.5" />
-                            )}
-                            <div className="min-w-0">
-                              <div className="font-medium">{a.label}</div>
-                              {a.detail && (
-                                <div className="text-[11px] opacity-85 mt-0.5">
-                                  {a.detail}
-                                </div>
+                                  </div>
+                                </>
                               )}
                             </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Step Progress Card */}
-                  <div className="rounded-[18px] bg-white border border-[rgba(31,28,24,0.07)] p-4 space-y-2.5 shadow-2xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[13px] font-semibold text-[#1F1C18]">
-                        执行进度
-                      </span>
-                      {phase === "running" && (
-                        <button
-                          type="button"
-                          disabled={aborting}
-                          onClick={() => void handleAbort()}
-                          className="h-[28px] px-3 rounded-full bg-[#FBEFE9] hover:bg-[#f7dfd3] border border-[#D46A43]/30 text-[#C2542D] text-[11.5px] font-medium inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                        >
-                          <Square size={10} fill="currentColor" />
-                          <span>{aborting ? "中止中..." : "紧急中止"}</span>
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="space-y-2">
-                      {steps.length === 0 && phase === "running" && (
-                        <div className="flex items-center gap-2 text-[12px] text-[#8A8075]">
-                          <Loader2 size={13} className="animate-spin" />
-                          <span>正在连接本地引擎并初始化浏览器...</span>
-                        </div>
-                      )}
-                      {steps.map((s) => (
-                        <div
-                          key={s.step_id}
-                          className="flex items-start justify-between gap-2 text-[12.5px]"
-                        >
-                          <div className="flex items-start gap-2 min-w-0">
-                            {s.status === "running" ? (
-                              <Loader2
-                                size={14}
-                                className="animate-spin text-[#E5A24B] shrink-0 mt-0.5"
-                              />
-                            ) : s.status === "done" ? (
-                              <CheckCircle2
-                                size={14}
-                                className="text-[#6B7C6E] shrink-0 mt-0.5"
-                              />
-                            ) : s.status === "warning" ? (
-                              <AlertTriangle
-                                size={14}
-                                className="text-[#E5A24B] shrink-0 mt-0.5"
-                              />
-                            ) : (
-                              <XCircle
-                                size={14}
-                                className="text-[#D46A43] shrink-0 mt-0.5"
-                              />
-                            )}
-                            <div className="min-w-0">
-                              <div className="text-[#1F1C18] font-medium">
-                                {s.label}
-                              </div>
-                              {s.detail && (
-                                <div className="text-[11.5px] text-[#7D746B] break-all">
-                                  {s.detail}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                          {s.progress && s.progress.total > 0 && (
-                            <span className="tabular text-[11.5px] text-[#635B52] shrink-0">
-                              {s.progress.current}/{s.progress.total}
-                            </span>
                           )}
                         </div>
-                      ))}
-                    </div>
-                  </div>
+                      )}
 
-                  {/* Interactive Captcha Card */}
-                  {pendingCaptcha && phase === "running" && (
-                    <div className="rounded-[18px] bg-[#FDF7EC] border border-[#E5A24B]/40 p-4 space-y-3 shadow-sm">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[13px] font-semibold text-[#1F1C18]">
-                          需要输入图形验证码
-                          {pendingCaptcha.attempt > 1
-                            ? `（第 ${pendingCaptcha.attempt} 次）`
-                            : ""}
-                        </span>
+                      {/* Generic Run Parameters Schema Form */}
+                      <div className="rounded-[18px] bg-white border border-[rgba(31,28,24,0.07)] p-4 space-y-3.5 shadow-2xs">
+                        <div className="text-[13px] font-semibold text-[#1F1C18]">
+                          运行参数
+                        </div>
+                        {activeSkill.run_params_schema.length > 0 ? (
+                          <SchemaFormRenderer
+                            fields={activeSkill.run_params_schema}
+                            values={runParams}
+                            onChange={(k, v) =>
+                              setRunParams((prev) => ({ ...prev, [k]: v }))
+                            }
+                          />
+                        ) : (
+                          <p className="text-[12px] text-[#8A8075]">
+                            该技能无需额外输入参数，可直接启动执行。
+                          </p>
+                        )}
+
                         <button
                           type="button"
-                          disabled={submittingCaptcha}
-                          onClick={() => void handleCaptchaAction("refresh")}
-                          className="text-[11.5px] text-[#635B52] hover:text-[#1F1C18] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          disabled={startingRun}
+                          onClick={() => void startExecution()}
+                          className="w-full h-[40px] rounded-full bg-[#1F1C18] hover:bg-[#332E28] text-[#FAF6F0] text-[13px] font-medium inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shadow-xs"
                         >
-                          <RefreshCw size={12} />
-                          <span>换一张</span>
+                          {startingRun ? (
+                            <Loader2 size={14} className="animate-spin" />
+                          ) : (
+                            <Play size={14} />
+                          )}
+                          <span>开始执行「{activeSkill.name}」</span>
                         </button>
                       </div>
-
-                      <p
-                        className={`text-[12px] ${
-                          pendingCaptcha.attempt > 1
-                            ? "text-[#C2542D] font-medium"
-                            : "text-[#6E5430]"
-                        }`}
-                      >
-                        {pendingCaptcha.hint}
-                      </p>
-
-                      <div className="flex items-center justify-center py-2 px-3 rounded-2xl bg-white border border-[rgba(31,28,24,0.08)]">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={pendingCaptcha.image_base64}
-                          alt="教务系统图形验证码"
-                          className="max-h-[72px] object-contain rounded"
-                        />
-                      </div>
-
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          void handleCaptchaAction("submit");
-                        }}
-                        className="flex items-center gap-2"
-                      >
-                        <input
-                          ref={captchaInputRef}
-                          type="text"
-                          autoFocus
-                          autoComplete="off"
-                          maxLength={8}
-                          value={captchaCode}
-                          onChange={(e) => setCaptchaCode(e.target.value)}
-                          placeholder="输入图中字符"
-                          className="flex-1 h-[38px] px-3.5 rounded-xl bg-white border border-[rgba(31,28,24,0.14)] text-[15px] font-mono tracking-widest text-[#1F1C18] focus:outline-none focus:border-[#1F1C18]"
-                        />
-                        <button
-                          type="submit"
-                          disabled={submittingCaptcha || !captchaCode.trim()}
-                          className="h-[38px] px-4 rounded-xl bg-[#1F1C18] hover:bg-[#332E28] text-[#FAF6F0] text-[12.5px] font-medium disabled:opacity-50 cursor-pointer shrink-0"
-                        >
-                          {submittingCaptcha ? "提交中..." : "继续登录"}
-                        </button>
-                      </form>
-
-                      <div className="pt-1 border-t border-[#E5A24B]/20 flex justify-end">
-                        <button
-                          type="button"
-                          disabled={submittingCaptcha}
-                          onClick={() => void handleCaptchaAction("manual_takeover")}
-                          className="text-[11.5px] text-[#6E5430] hover:text-[#1F1C18] inline-flex items-center gap-1 underline-offset-2 hover:underline cursor-pointer"
-                        >
-                          <ExternalLink size={11} />
-                          <span>验证码太复杂？切到浏览器手动登录</span>
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Manual Takeover Card */}
-                  {manualTakeoverMsg && phase === "running" && (
-                    <div className="rounded-[18px] bg-[#EEF3EF] border border-[#6B7C6E]/35 p-4 space-y-3">
-                      <div className="text-[13.5px] font-semibold text-[#1F1C18]">
-                        已切换为可见浏览器手动接管
-                      </div>
-                      <p className="text-[12.5px] leading-relaxed text-[#3F5343]">
-                        {manualTakeoverMsg}
-                      </p>
-                      <button
-                        type="button"
-                        disabled={submittingCaptcha}
-                        onClick={() => void handleCaptchaAction("manual_done")}
-                        className="h-[36px] px-4 rounded-full bg-[#1F1C18] hover:bg-[#332E28] text-[#FAF6F0] text-[12.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                      >
-                        <Check size={13} />
-                        <span>我已完成登录，继续自动下载</span>
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Downloaded & Verified Files Feed */}
-                  {items.length > 0 && (
-                    <div className="rounded-[18px] bg-white border border-[rgba(31,28,24,0.07)] p-4 space-y-2.5 shadow-2xs">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[13px] font-semibold text-[#1F1C18]">
-                          本地文件校验明细（{items.length}）
-                        </span>
-                      </div>
-                      <div className="divide-y divide-[rgba(31,28,24,0.05)] max-h-[280px] overflow-y-auto">
-                        {items.map((item) => (
-                          <div
-                            key={`${item.item_index}-${item.filename}`}
-                            className="py-2.5 first:pt-0.5 last:pb-0.5 flex items-start justify-between gap-2.5"
-                          >
-                            <div className="min-w-0">
-                              <div className="text-[12.5px] font-medium text-[#1F1C18] truncate">
-                                {item.filename}
-                              </div>
-                              <div className="text-[11px] text-[#8A8075] mt-0.5 flex items-center gap-2 flex-wrap">
-                                <span>{item.title}</span>
-                                {item.size_bytes > 0 && (
-                                  <span className="tabular">
-                                    {formatBytes(item.size_bytes)}
-                                  </span>
-                                )}
-                                {typeof item.row_count === "number" && (
-                                  <span className="tabular px-1.5 py-0.2 rounded bg-[#FAF6F0] text-[#4E4A45]">
-                                    {item.row_count} 行数据
-                                  </span>
-                                )}
-                              </div>
-                              {item.error_reason && (
-                                <p className="text-[11.5px] text-[#C2542D] mt-1">
-                                  {item.error_reason}
-                                </p>
-                              )}
-                            </div>
-
-                            <span
-                              className={`shrink-0 text-[11px] font-medium px-2 py-0.5 rounded-full ${
-                                item.status === "verified"
-                                  ? "bg-[#EEF3EF] text-[#3F5343]"
-                                  : item.status === "skipped_existing"
-                                    ? "bg-[#FDF4E6] text-[#9E6418]"
-                                    : "bg-[#FBEFE9] text-[#C2542D]"
-                              }`}
-                            >
-                              {item.status === "verified"
-                                ? "✓ 已验算"
-                                : item.status === "skipped_existing"
-                                  ? "已跳过"
-                                  : "✕ 已拦截"}
+                    </>
+                  ) : (
+                    /* Running / Review / Completed View */
+                    <div className="space-y-4">
+                      {/* Status & Emergency Stop / Abort Bar */}
+                      <div className="rounded-[18px] bg-white border border-[rgba(31,28,24,0.07)] p-4 space-y-3 shadow-2xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 text-[13px] font-semibold text-[#1F1C18]">
+                            {phase === "running" ? (
+                              <Loader2
+                                size={15}
+                                className="animate-spin text-[#D46A43]"
+                              />
+                            ) : phase === "review" ? (
+                              <ShieldAlert
+                                size={15}
+                                className="text-[#E5A24B]"
+                              />
+                            ) : runStatus === "success" ? (
+                              <CheckCircle2
+                                size={15}
+                                className="text-[#6B7C6E]"
+                              />
+                            ) : (
+                              <XCircle size={15} className="text-[#D46A43]" />
+                            )}
+                            <span>
+                              {phase === "running"
+                                ? "本地引擎执行中"
+                                : phase === "review"
+                                  ? "等待人工红线过目放行"
+                                  : runStatus === "success"
+                                    ? "执行完成"
+                                    : runStatus === "emergency_stopped"
+                                      ? "已触发 50ms 物理急停"
+                                      : runStatus === "aborted"
+                                        ? "已中止"
+                                        : "执行结束（含提醒）"}
                             </span>
                           </div>
-                        ))}
+
+                          {(phase === "running" || phase === "review") && (
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={aborting}
+                                onClick={() => void handleAbort()}
+                                className="h-[28px] px-3 rounded-full bg-[#FBEFE9] hover:bg-[#F7DFD2] text-[#A54A2A] text-[11.5px] font-medium inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Square size={10} />
+                                <span>中止</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void bridge.triggerEmergencyStop(
+                                    "用户在抽屉点击紧急急停"
+                                  )
+                                }
+                                className="h-[28px] px-3 rounded-full bg-[#D46A43] hover:bg-[#BC5631] text-white text-[11.5px] font-medium cursor-pointer"
+                              >
+                                物理急停
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        {summary && (
+                          <p className="text-[12.5px] text-[#4E4A45] leading-relaxed">
+                            {summary}
+                          </p>
+                        )}
+                        {runError && (
+                          <p className="text-[12px] text-[#A54A2A] bg-[#FBEFE9] px-3 py-2 rounded-xl">
+                            {runError}
+                          </p>
+                        )}
+
+                        {/* Steps timeline */}
+                        {steps.length > 0 && (
+                          <div className="space-y-1.5 pt-1">
+                            {steps.map((st) => (
+                              <div
+                                key={st.step_id}
+                                className="flex items-start justify-between gap-2 text-[12px]"
+                              >
+                                <div className="flex items-start gap-2 min-w-0">
+                                  {st.status === "done" ? (
+                                    <CheckCircle2
+                                      size={13}
+                                      className="text-[#6B7C6E] mt-0.5 shrink-0"
+                                    />
+                                  ) : st.status === "running" ? (
+                                    <Loader2
+                                      size={13}
+                                      className="text-[#D46A43] animate-spin mt-0.5 shrink-0"
+                                    />
+                                  ) : st.status === "error" ? (
+                                    <XCircle
+                                      size={13}
+                                      className="text-[#D46A43] mt-0.5 shrink-0"
+                                    />
+                                  ) : (
+                                    <AlertTriangle
+                                      size={13}
+                                      className="text-[#E5A24B] mt-0.5 shrink-0"
+                                    />
+                                  )}
+                                  <div className="min-w-0">
+                                    <div className="text-[#1F1C18]">
+                                      {st.label}
+                                    </div>
+                                    {st.detail && (
+                                      <div className="text-[11px] text-[#8A8075] truncate">
+                                        {st.detail}
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                                {st.progress && (
+                                  <span className="text-[11px] text-[#8A8075] tabular shrink-0">
+                                    {st.progress.current}/{st.progress.total}
+                                  </span>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
+
+                      {/* Generic Graphical Captcha Loop Card */}
+                      {pendingCaptcha && (
+                        <div className="rounded-[18px] bg-white border border-[#E5A24B]/40 p-4 space-y-3 shadow-sm">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[13px] font-semibold text-[#1F1C18]">
+                              需要输入图形验证码（第 {pendingCaptcha.attempt} 次）
+                            </span>
+                            <button
+                              type="button"
+                              disabled={submittingCaptcha}
+                              onClick={() => void handleCaptchaAction("refresh")}
+                              className="text-[11.5px] text-[#D46A43] hover:underline cursor-pointer"
+                            >
+                              换一张
+                            </button>
+                          </div>
+                          <p className="text-[12px] text-[#635B52]">
+                            {pendingCaptcha.hint}
+                          </p>
+                          <div className="flex items-center gap-3 flex-wrap">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={`data:image/png;base64,${pendingCaptcha.image_base64}`}
+                              alt="图形验证码"
+                              className="h-[44px] rounded-lg border border-[rgba(31,28,24,0.12)] bg-white"
+                            />
+                            <input
+                              ref={captchaInputRef}
+                              type="text"
+                              value={captchaCode}
+                              onChange={(e) => setCaptchaCode(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  void handleCaptchaAction("submit");
+                                }
+                              }}
+                              placeholder="输入验证码"
+                              className="flex-1 min-w-[120px] h-[38px] px-3 rounded-xl bg-[#FAF6F0] border border-[rgba(31,28,24,0.12)] text-[13px]"
+                            />
+                            <button
+                              type="button"
+                              disabled={submittingCaptcha}
+                              onClick={() => void handleCaptchaAction("submit")}
+                              className="h-[38px] px-4 rounded-full bg-[#1F1C18] text-[#FAF6F0] text-[12px] font-medium cursor-pointer"
+                            >
+                              继续
+                            </button>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={submittingCaptcha}
+                            onClick={() =>
+                              void handleCaptchaAction("manual_takeover")
+                            }
+                            className="text-[11.5px] text-[#635B52] hover:text-[#1F1C18] underline cursor-pointer"
+                          >
+                            遇到滑块或复杂验证？切到可见浏览器手动登录
+                          </button>
+                        </div>
+                      )}
+
+                      {/* Manual Browser Takeover Card */}
+                      {manualTakeoverMsg && (
+                        <div className="rounded-[18px] bg-[#FDF4E6] border border-[#E5A24B]/35 p-4 space-y-3">
+                          <p className="text-[12.5px] text-[#6A4519]">
+                            {manualTakeoverMsg}
+                          </p>
+                          <button
+                            type="button"
+                            disabled={submittingCaptcha}
+                            onClick={() =>
+                              void handleCaptchaAction("manual_done")
+                            }
+                            className="h-[34px] px-4 rounded-full bg-[#1F1C18] text-[#FAF6F0] text-[12px] font-medium cursor-pointer"
+                          >
+                            我已完成登录，继续自动执行
+                          </button>
+                        </div>
+                      )}
+
+                      {/* Generic Red-Line Human Review View */}
+                      {(pendingReview ||
+                        assertions.length > 0 ||
+                        previewBlocks.length > 0 ||
+                        diffs.length > 0) && (
+                        <div className="rounded-[18px] bg-white border border-[rgba(31,28,24,0.08)] p-4 space-y-3.5 shadow-2xs">
+                          {assertions.length > 0 && (
+                            <div className="space-y-1.5">
+                              <div className="text-[12px] font-semibold text-[#1F1C18]">
+                                自动校验通关单
+                              </div>
+                              {assertions.map((a) => (
+                                <div
+                                  key={a.id}
+                                  className={`px-3 py-2 rounded-xl border text-[12px] flex items-start gap-2 ${
+                                    a.passed
+                                      ? "bg-[#EEF3EF]/75 border-[#6B7C6E]/25 text-[#2F4433]"
+                                      : "bg-[#FBEFE9] border-[#D46A43]/30 text-[#A54A2A]"
+                                  }`}
+                                >
+                                  {a.passed ? (
+                                    <CheckCircle2
+                                      size={14}
+                                      className="mt-0.5 shrink-0"
+                                    />
+                                  ) : (
+                                    <XCircle
+                                      size={14}
+                                      className="mt-0.5 shrink-0"
+                                    />
+                                  )}
+                                  <div>
+                                    <div className="font-medium">
+                                      {a.label}
+                                      {a.hard_block && !a.passed && (
+                                        <span className="ml-1.5 text-[10.5px] px-1.5 py-0.5 rounded bg-[#D46A43] text-white">
+                                          红线拦截
+                                        </span>
+                                      )}
+                                    </div>
+                                    {a.detail && (
+                                      <div className="text-[11px] opacity-85 mt-0.5">
+                                        {a.detail}
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {/* Serif Provenance-Highlighted Preview Blocks */}
+                          {previewBlocks.length > 0 && (
+                            <div className="space-y-2">
+                              <div className="text-[12px] font-semibold text-[#1F1C18]">
+                                核对摘要与溯源预览
+                              </div>
+                              <div className="space-y-2">
+                                {previewBlocks.map((b, idx) => (
+                                  <div
+                                    key={idx}
+                                    className={`rounded-xl p-3 border ${
+                                      b.highlight
+                                        ? "bg-[#FDF6EC] border-[#E5A24B]/35"
+                                        : "bg-[#FAF6F0]/80 border-[rgba(31,28,24,0.06)]"
+                                    }`}
+                                  >
+                                    <div className="flex items-center justify-between gap-2 text-[11px] text-[#8A8075]">
+                                      <span>{b.label}</span>
+                                      {b.source?.file && (
+                                        <span className="font-mono text-[10.5px]">
+                                          {b.source.file}
+                                          {b.source.row_number
+                                            ? ` · 第 ${b.source.row_number} 行`
+                                            : ""}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="font-serif-journal text-[13.5px] text-[#1F1C18] whitespace-pre-wrap mt-1 leading-relaxed">
+                                      {b.value}
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Structured Diff Card */}
+                          {diffs.length > 0 && (
+                            <div className="space-y-1.5">
+                              <div className="text-[12px] font-semibold text-[#1F1C18]">
+                                与上次快照变更对比（Diff）
+                              </div>
+                              <div className="space-y-1">
+                                {diffs.map((d) => (
+                                  <div
+                                    key={d.field}
+                                    className="px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[rgba(31,28,24,0.06)] text-[11.5px] flex items-center justify-between gap-2"
+                                  >
+                                    <span className="font-medium text-[#1F1C18]">
+                                      {d.label}
+                                    </span>
+                                    <span className="text-[#635B52] truncate">
+                                      <span className="line-through opacity-60 mr-1.5">
+                                        {d.old_value === null ||
+                                        d.old_value === undefined
+                                          ? "无"
+                                          : String(d.old_value)}
+                                      </span>
+                                      →{" "}
+                                      <span className="text-[#D46A43] font-medium">
+                                        {d.new_value === null ||
+                                        d.new_value === undefined
+                                          ? "已移除"
+                                          : String(d.new_value)}
+                                      </span>
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Editable Soft Fields & Red-Line Commit Gate */}
+                          {pendingReview && (
+                            <div className="space-y-3 pt-1 border-t border-[rgba(31,28,24,0.06)]">
+                              {pendingReview.editable_soft_fields.map((sf) => (
+                                <div key={sf.key} className="space-y-1">
+                                  <label className="text-[11.5px] font-medium text-[#635B52]">
+                                    {sf.label}（可人工微调）
+                                  </label>
+                                  <textarea
+                                    rows={3}
+                                    value={softFieldEdits[sf.key] ?? sf.value}
+                                    onChange={(e) =>
+                                      setSoftFieldEdits((prev) => ({
+                                        ...prev,
+                                        [sf.key]: e.target.value,
+                                      }))
+                                    }
+                                    className="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[rgba(31,28,24,0.08)] text-[12.5px] text-[#1F1C18]"
+                                  />
+                                </div>
+                              ))}
+
+                              <div className="flex items-center justify-end gap-2">
+                                <button
+                                  type="button"
+                                  disabled={submittingReview}
+                                  onClick={() => void handleReviewDecision(false)}
+                                  className="h-[34px] px-3.5 rounded-full bg-[#FAF6F0] text-[#635B52] text-[12px] cursor-pointer"
+                                >
+                                  取消交付
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={
+                                    submittingReview || !pendingReview.can_commit
+                                  }
+                                  onClick={() => void handleReviewDecision(true)}
+                                  className="h-[34px] px-4 rounded-full bg-[#1F1C18] hover:bg-[#332E28] text-[#FAF6F0] text-[12px] font-medium cursor-pointer disabled:opacity-40"
+                                >
+                                  {pendingReview.can_commit
+                                    ? "确认无误并放行提交"
+                                    : "硬断言未通过（已锁死）"}
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Output Files List */}
+                      {items.length > 0 && (
+                        <div className="rounded-[18px] bg-white border border-[rgba(31,28,24,0.07)] p-4 space-y-2 shadow-2xs">
+                          <div className="text-[12px] font-semibold text-[#1F1C18]">
+                            本机交付文件（{items.length}）
+                          </div>
+                          {items.map((item, idx) => (
+                            <div
+                              key={`${item.saved_path}-${idx}`}
+                              className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#FAF6F0] text-[12px]"
+                            >
+                              <div className="min-w-0">
+                                <div className="font-medium text-[#1F1C18] truncate">
+                                  {item.filename}
+                                </div>
+                                <div className="text-[11px] text-[#8A8075]">
+                                  {formatBytes(item.size_bytes)}
+                                  {typeof item.row_count === "number"
+                                    ? ` · ${item.row_count} 行`
+                                    : ""}
+                                  {item.error_reason
+                                    ? ` · ${item.error_reason}`
+                                    : ""}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleOpenFolder(item.saved_path)
+                                }
+                                className="px-2.5 py-1 rounded-full bg-white border border-[rgba(31,28,24,0.08)] text-[11px] text-[#4E4A45] hover:text-[#1F1C18] inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                              >
+                                <FolderOpen size={11} />
+                                <span>访达</span>
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Post-run Actions */}
+                      {phase === "completed" && (
+                        <div className="flex items-center gap-2 flex-wrap">
+                          {resolvedOutputDir && (
+                            <button
+                              type="button"
+                              onClick={() => void handleOpenFolder()}
+                              className="h-[36px] px-4 rounded-full bg-[#1F1C18] text-[#FAF6F0] text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <FolderOpen size={13} />
+                              <span>在访达打开结果目录</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={loggingCompletion || loggedDone}
+                            onClick={() => void handleLogCompletionToBoard()}
+                            className="h-[36px] px-4 rounded-full bg-white hover:bg-[#FAF6F0] border border-[rgba(31,28,24,0.1)] text-[12px] text-[#1F1C18] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-55"
+                          >
+                            <Check size={13} />
+                            <span>
+                              {loggedDone
+                                ? "已记入今日看板"
+                                : "记一条完成记录到今日看板"}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPhase("idle")}
+                            className="h-[36px] px-3.5 rounded-full bg-[#EFECE5] text-[#4E4A45] text-[12px] cursor-pointer"
+                          >
+                            返回参数页
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
                 </>
               )}
             </div>
-
-            {/* Footer Actions */}
-            {engineReady && (
-              <div className="px-6 py-4 border-t border-[rgba(31,28,24,0.06)] bg-[#FAF6F0]/90 flex items-center justify-between gap-2 flex-wrap">
-                {phase === "idle" ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={onClose}
-                      className="h-[38px] px-4 rounded-full bg-white hover:bg-[#EFECE5] border border-[rgba(31,28,24,0.08)] text-[12.5px] text-[#635B52] cursor-pointer"
-                    >
-                      稍后再说
-                    </button>
-                    <button
-                      type="button"
-                      disabled={startingRun || configSaving}
-                      onClick={() => void startExecution()}
-                      className="h-[38px] px-5 rounded-full bg-[#1F1C18] hover:bg-[#332E28] text-[#FAF6F0] text-[12.5px] font-medium inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer shadow-xs"
-                    >
-                      {startingRun ? (
-                        <Loader2 size={13} className="animate-spin" />
-                      ) : (
-                        <Play size={12} fill="currentColor" />
-                      )}
-                      <span>{startingRun ? "启动中..." : "开始批量下载"}</span>
-                    </button>
-                  </>
-                ) : phase === "running" ? (
-                  <div className="w-full flex items-center justify-between text-[12px] text-[#7D746B]">
-                    <span>本地引擎执行中，关闭抽屉不会中断任务</span>
-                    <button
-                      type="button"
-                      onClick={onClose}
-                      className="text-[#4E4A45] hover:text-[#1F1C18] cursor-pointer"
-                    >
-                      后台继续
-                    </button>
-                  </div>
-                ) : (
-                  <div className="w-full space-y-2">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <button
-                        type="button"
-                        onClick={() => void handleOpenFolder()}
-                        className="flex-1 min-w-[180px] h-[38px] px-4 rounded-full bg-[#1F1C18] hover:bg-[#332E28] text-[#FAF6F0] text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
-                      >
-                        <FolderOpen size={14} />
-                        <span>在 Finder 中打开成绩单目录</span>
-                      </button>
-                      {failedItems.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void startExecution(
-                              failedItems.map((f) => f.item_key).filter(Boolean)
-                            )
-                          }
-                          className="h-[38px] px-4 rounded-full bg-[#FBEFE9] hover:bg-[#f7dfd3] border border-[#D46A43]/30 text-[#C2542D] text-[12.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <RotateCcw size={13} />
-                          <span>仅重试失败项 ({failedItems.length})</span>
-                        </button>
-                      )}
-                    </div>
-                    <div className="flex items-center justify-between gap-2 pt-0.5">
-                      <button
-                        type="button"
-                        onClick={() => setPhase("idle")}
-                        className="text-[12px] text-[#635B52] hover:text-[#1F1C18] cursor-pointer"
-                      >
-                        ← 返回参数设置
-                      </button>
-                      {items.some((i) => i.status !== "failed") && (
-                        <button
-                          type="button"
-                          disabled={loggingCompletion || loggedDone}
-                          onClick={() => void handleLogCompletionToBoard()}
-                          className="text-[12px] font-medium text-[#526556] hover:text-[#2F4033] disabled:opacity-60 inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          {loggingCompletion ? (
-                            <Loader2 size={12} className="animate-spin" />
-                          ) : (
-                            <Check size={12} />
-                          )}
-                          <span>
-                            {loggedDone
-                              ? "已记入今日看板（脱敏摘要）"
-                              : "记一条完成记录到今日看板"}
-                          </span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
           </motion.aside>
         </div>
       )}

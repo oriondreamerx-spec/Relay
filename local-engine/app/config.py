@@ -1,4 +1,4 @@
-"""Configuration, path management, and origin/token settings for Dawn Local Engine."""
+"""Configuration, path management, and origin/token settings for Dawn Local Skill Runtime."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import os
 import secrets
 from pathlib import Path
 
-ENGINE_VERSION = "0.2.0"
+ENGINE_VERSION = "1.1.0"
 ENGINE_ROOT = Path(__file__).resolve().parent.parent
 SKILLS_DIR = ENGINE_ROOT / "skills"
 
@@ -21,6 +21,11 @@ DEFAULT_ALLOWED_ORIGINS = {
 }
 
 
+def sanitize_id(raw: str, fallback: str = "default") -> str:
+    safe = "".join(c for c in raw if c.isalnum() or c in ("_", "-")).strip("_-")
+    return safe or fallback
+
+
 def get_dawn_home() -> Path:
     raw = os.environ.get("DAWN_HOME", "~/.dawn")
     path = Path(raw).expanduser().resolve()
@@ -32,8 +37,14 @@ def get_dawn_home() -> Path:
     return path
 
 
+def get_installed_skills_dir() -> Path:
+    path = get_dawn_home() / "installed_skills"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 def get_skill_state_dir(skill_id: str) -> Path:
-    safe_id = "".join(c for c in skill_id if c.isalnum() or c in ("_", "-"))
+    safe_id = sanitize_id(skill_id, fallback="")
     if not safe_id:
         raise ValueError("Invalid skill_id")
     path = get_dawn_home() / "skills" / safe_id
@@ -41,12 +52,33 @@ def get_skill_state_dir(skill_id: str) -> Path:
     return path
 
 
-def get_browser_profile_dir(skill_id: str, profile_namespace: str = "default") -> Path:
-    safe_id = "".join(c for c in skill_id if c.isalnum() or c in ("_", "-"))
-    safe_ns = "".join(c for c in profile_namespace if c.isalnum() or c in ("_", "-")) or "default"
-    path = get_dawn_home() / "browser_profiles" / safe_id / safe_ns
+def get_browser_profile_dir(profile_name: str = "default") -> Path:
+    safe_name = sanitize_id(profile_name, fallback="default")
+    path = get_dawn_home() / "browser_profiles" / safe_name
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def get_truth_catalog_dir() -> Path:
+    path = get_dawn_home() / "truth_catalog"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def get_snapshots_dir() -> Path:
+    path = get_dawn_home() / "snapshots"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def get_staging_dir() -> Path:
+    path = get_dawn_home() / "staged_files"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def get_ai_config_path() -> Path:
+    return get_dawn_home() / "ai_config.json"
 
 
 def get_engine_port() -> int:
@@ -58,6 +90,11 @@ def get_engine_port() -> int:
     except ValueError:
         pass
     return 8765
+
+
+def get_native_bridge_url() -> str | None:
+    raw = os.environ.get("DAWN_NATIVE_BRIDGE_URL", "").strip().rstrip("/")
+    return raw or None
 
 
 def get_bridge_token() -> str:
