@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
+  DawnNativeWsEvent,
   DropMatchItem,
   LocalHealthResponse,
   LocalSkillSummary,
@@ -12,6 +13,38 @@ import type {
 const DEFAULT_BASE_URL = "http://127.0.0.1:8765";
 const DEFAULT_WS_URL = "ws://127.0.0.1:8765/ws/execution";
 const DEV_TOKEN_STORAGE_KEY = "dawn_dev_bridge_token";
+
+type NativeWsListener = (event: DawnNativeWsEvent) => void;
+const nativeWsListeners = new Map<string, NativeWsListener>();
+let nativeWsSeq = 0;
+
+function ensureNativeWsDispatcher(): void {
+  if (typeof window === "undefined") return;
+  if (!window.__dawnBridgeWsDispatch) {
+    window.__dawnBridgeWsDispatch = (evt: DawnNativeWsEvent) => {
+      const listener = nativeWsListeners.get(evt.id);
+      if (listener) {
+        listener(evt);
+      }
+    };
+  }
+}
+
+function hasNativeFetchTransport(): boolean {
+  if (typeof window === "undefined") return false;
+  return Boolean(
+    window.__DAWN_BRIDGE__?.nativeTransport &&
+      window.webkit?.messageHandlers?.dawnBridgeFetch
+  );
+}
+
+function hasNativeWsTransport(): boolean {
+  if (typeof window === "undefined") return false;
+  return Boolean(
+    window.__DAWN_BRIDGE__?.nativeTransport &&
+      window.webkit?.messageHandlers?.dawnBridgeWs
+  );
+}
 
 function isLocalDevHost(): boolean {
   if (typeof window === "undefined") return false;
@@ -155,8 +188,62 @@ export function useLocalBridge(enabled = true): LocalBridgeState {
         headers.set("Content-Type", "application/json");
       }
 
+      if (hasNativeFetchTransport()) {
+        const plainHeaders: Record<string, string> = {};
+        headers.forEach((value, key) => {
+          plainHeaders[key] = value;
+        });
+        try {
+          const reply =
+            await window.webkit!.messageHandlers!.dawnBridgeFetch!.postMessage({
+              path,
+              method: (init?.method || "GET").toUpperCase(),
+              headers: plainHeaders,
+              body: typeof init?.body === "string" ? init.body : undefined,
+              timeoutMs: 60000,
+            });
+          let json:
+            | (T & { detail?: string; message?: string; error?: string })
+            | null = null;
+          if (reply?.bodyText) {
+            try {
+              json = JSON.parse(reply.bodyText) as T & {
+                detail?: string;
+                message?: string;
+                error?: string;
+              };
+            } catch {
+              json = null;
+            }
+          }
+          if (!reply?.ok) {
+            return {
+              ok: false,
+              status: reply?.status ?? 0,
+              data: json,
+              error:
+                json?.detail ||
+                json?.message ||
+                json?.error ||
+                reply?.error ||
+                (reply?.status
+                  ? `请求失败 (${reply.status})`
+                  : "无法连接到本机技能引擎（127.0.0.1:8765）"),
+            };
+          }
+          return { ok: true, status: reply.status, data: json };
+        } catch {
+          return {
+            ok: false,
+            status: 0,
+            data: null,
+            error: "无法连接到本机技能引擎（127.0.0.1:8765）",
+          };
+        }
+      }
+
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 30000);
+      const timeoutId = setTimeout(() => controller.abort(), 60000);
       try {
         const res = await fetch(`${baseUrl}${path}`, {
           ...init,
@@ -231,25 +318,44 @@ export function useLocalBridge(enabled = true): LocalBridgeState {
       setChecking(true);
 
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 2400);
+      const timer = setTimeout(() => controller.abort(), 3500);
       try {
         const headers: Record<string, string> = {};
         if (token) {
           headers.Authorization = `Bearer ${token}`;
         }
-        const res = await fetch(`${baseUrl}/api/health`, {
-          headers,
-          signal: controller.signal,
-          cache: "no-store",
-        });
-        if (!res.ok) {
-          setConnected(false);
-          setAuthValid(false);
-          setNativeAvailable(false);
-          setLocalSkills([]);
-          return false;
+        let data: LocalHealthResponse | null = null;
+        if (hasNativeFetchTransport()) {
+          const reply =
+            await window.webkit!.messageHandlers!.dawnBridgeFetch!.postMessage({
+              path: "/api/health",
+              method: "GET",
+              headers,
+              timeoutMs: 3500,
+            });
+          if (!reply?.ok || !reply.bodyText) {
+            setConnected(false);
+            setAuthValid(false);
+            setNativeAvailable(false);
+            setLocalSkills([]);
+            return false;
+          }
+          data = JSON.parse(reply.bodyText) as LocalHealthResponse;
+        } else {
+          const res = await fetch(`${baseUrl}/api/health`, {
+            headers,
+            signal: controller.signal,
+            cache: "no-store",
+          });
+          if (!res.ok) {
+            setConnected(false);
+            setAuthValid(false);
+            setNativeAvailable(false);
+            setLocalSkills([]);
+            return false;
+          }
+          data = (await res.json()) as LocalHealthResponse;
         }
-        const data = (await res.json()) as LocalHealthResponse;
         const isUp = Boolean(data?.ok);
         const isAuthed = Boolean(data?.authValid);
         setConnected(isUp);
@@ -285,9 +391,30 @@ export function useLocalBridge(enabled = true): LocalBridgeState {
     const onFocus = () => {
       void refreshHealth();
     };
+    const onEngineRestarted = () => {
+      void refreshHealth(true);
+    };
     window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
+    window.addEventListener("dawn:engine-restarted", onEngineRestarted);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("dawn:engine-restarted", onEngineRestarted);
+    };
   }, [enabled, refreshHealth]);
+
+  // Cold-start grace retries when running inside Dawn.app while Python sidecar boots
+  useEffect(() => {
+    if (!enabled || !nativeInjected || (connected && authValid)) return;
+    const delays = [1200, 3000, 6000];
+    const timers = delays.map((ms) =>
+      setTimeout(() => {
+        void refreshHealth(true);
+      }, ms)
+    );
+    return () => {
+      timers.forEach((t) => clearTimeout(t));
+    };
+  }, [enabled, nativeInjected, connected, authValid, refreshHealth]);
 
   const connectWs = useCallback(
     (
@@ -295,10 +422,104 @@ export function useLocalBridge(enabled = true): LocalBridgeState {
       onStateChange?: (state: "open" | "closed" | "error") => void
     ): (() => void) | null => {
       const { wsUrl, token } = getBridgeConfig();
-      if (!token || typeof WebSocket === "undefined") {
+      if (!token) {
         onStateChange?.("error");
         return null;
       }
+
+      const handleRawMessage = (raw: string) => {
+        if (raw === "pong") return;
+        try {
+          const parsed = JSON.parse(raw) as SkillWsEvent;
+          if (parsed.type === "disambiguate_required") {
+            setPendingDisambiguate({
+              run_id: parsed.run_id,
+              skill_id: parsed.skill_id,
+              field: parsed.field,
+              question: parsed.question,
+              options: parsed.options.slice(0, 3),
+            });
+          } else if (parsed.type === "emergency_stopped") {
+            setPendingDisambiguate(null);
+            setLastEmergencyStop({
+              reason: parsed.reason || "已触发物理急停",
+              at: Date.now(),
+            });
+          } else if (parsed.type === "run_completed") {
+            setPendingDisambiguate(null);
+          }
+          onEvent(parsed);
+        } catch {
+          // ignore malformed messages
+        }
+      };
+
+      if (hasNativeWsTransport()) {
+        ensureNativeWsDispatcher();
+        const handler = window.webkit!.messageHandlers!.dawnBridgeWs!;
+        const connId = `dawn-ws-${++nativeWsSeq}`;
+        let closedManually = false;
+        let pingTimer: ReturnType<typeof setInterval> | null = null;
+
+        nativeWsListeners.set(connId, (evt) => {
+          if (evt.type === "open") {
+            onStateChange?.("open");
+            if (pingTimer) clearInterval(pingTimer);
+            pingTimer = setInterval(() => {
+              if (!closedManually) {
+                try {
+                  handler.postMessage({
+                    action: "send",
+                    id: connId,
+                    data: "ping",
+                  });
+                } catch {
+                  // ignore
+                }
+              }
+            }, 20000);
+          } else if (evt.type === "message") {
+            handleRawMessage(String(evt.data ?? ""));
+          } else if (evt.type === "error") {
+            if (!closedManually) onStateChange?.("error");
+          } else if (evt.type === "close") {
+            if (pingTimer) {
+              clearInterval(pingTimer);
+              pingTimer = null;
+            }
+            nativeWsListeners.delete(connId);
+            if (!closedManually) onStateChange?.("closed");
+          }
+        });
+
+        try {
+          handler.postMessage({ action: "connect", id: connId });
+        } catch {
+          nativeWsListeners.delete(connId);
+          onStateChange?.("error");
+          return null;
+        }
+
+        return () => {
+          closedManually = true;
+          if (pingTimer) {
+            clearInterval(pingTimer);
+            pingTimer = null;
+          }
+          nativeWsListeners.delete(connId);
+          try {
+            handler.postMessage({ action: "close", id: connId });
+          } catch {
+            // ignore
+          }
+        };
+      }
+
+      if (typeof WebSocket === "undefined") {
+        onStateChange?.("error");
+        return null;
+      }
+
       let closedManually = false;
       let pingTimer: ReturnType<typeof setInterval> | null = null;
       const url = `${wsUrl}${wsUrl.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}`;
@@ -324,30 +545,7 @@ export function useLocalBridge(enabled = true): LocalBridgeState {
       };
 
       ws.onmessage = (evt) => {
-        if (evt.data === "pong") return;
-        try {
-          const parsed = JSON.parse(String(evt.data)) as SkillWsEvent;
-          if (parsed.type === "disambiguate_required") {
-            setPendingDisambiguate({
-              run_id: parsed.run_id,
-              skill_id: parsed.skill_id,
-              field: parsed.field,
-              question: parsed.question,
-              options: parsed.options.slice(0, 3),
-            });
-          } else if (parsed.type === "emergency_stopped") {
-            setPendingDisambiguate(null);
-            setLastEmergencyStop({
-              reason: parsed.reason || "已触发物理急停",
-              at: Date.now(),
-            });
-          } else if (parsed.type === "run_completed") {
-            setPendingDisambiguate(null);
-          }
-          onEvent(parsed);
-        } catch {
-          // ignore malformed messages
-        }
+        handleRawMessage(String(evt.data));
       };
 
       ws.onerror = () => {

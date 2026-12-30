@@ -4,11 +4,50 @@ export interface DawnBridgeInjected {
   readonly token: string;
   readonly platform: string;
   readonly nativeAvailable?: boolean;
+  readonly nativeTransport?: boolean;
+}
+
+export interface DawnNativeFetchReply {
+  ok: boolean;
+  status: number;
+  bodyText: string;
+  error?: string;
+}
+
+export interface DawnNativeWsEvent {
+  id: string;
+  type: "open" | "message" | "close" | "error";
+  data?: string;
+  code?: number;
+  reason?: string;
+  message?: string;
 }
 
 declare global {
   interface Window {
     __DAWN_BRIDGE__?: DawnBridgeInjected;
+    __dawnBridgeWsDispatch?: (event: DawnNativeWsEvent) => void;
+    webkit?: {
+      messageHandlers?: {
+        dawnBridgeFetch?: {
+          postMessage: (payload: {
+            path: string;
+            method?: string;
+            headers?: Record<string, string>;
+            body?: string;
+            timeoutMs?: number;
+          }) => Promise<DawnNativeFetchReply>;
+        };
+        dawnBridgeWs?: {
+          postMessage: (payload: {
+            action: "connect" | "send" | "close";
+            id: string;
+            data?: string;
+          }) => void;
+        };
+        [key: string]: unknown;
+      };
+    };
   }
 }
 

@@ -31,6 +31,7 @@ swiftc -O \
   -framework ScreenCaptureKit \
   "$SCRIPT_DIR/main.swift" \
   "$SCRIPT_DIR/LocalEngineSupervisor.swift" \
+  "$SCRIPT_DIR/LocalBridgeTransport.swift" \
   "$SCRIPT_DIR/DawnDragWebView.swift" \
   "$SCRIPT_DIR/EmergencyStopMonitor.swift" \
   "$SCRIPT_DIR/NativeGuiBridge.swift" \

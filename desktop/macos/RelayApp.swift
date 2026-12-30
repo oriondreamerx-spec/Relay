@@ -13,6 +13,7 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     private let localEngine = LocalEngineSupervisor()
     private var estopMonitor: EmergencyStopMonitor!
     private var nativeBridge: NativeGuiBridge!
+    private var bridgeTransport: LocalBridgeTransport!
     private var isQuitting = false
     private var downloadDestinations: [ObjectIdentifier: URL] = [:]
 
@@ -49,6 +50,7 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         nativeBridge = NativeGuiBridge(token: localEngine.bridgeToken, estop: estopMonitor)
         nativeBridge.start(preferredPort: 18766)
         localEngine.nativeBridgeURL = nativeBridge.baseURLString
+        bridgeTransport = LocalBridgeTransport(port: localEngine.port, bridgeToken: localEngine.bridgeToken)
 
         setupStatusBarItem()
         localEngine.onStatusChange = { [weak self] status in
@@ -93,6 +95,7 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         isQuitting = true
+        bridgeTransport?.closeAll()
         estopMonitor?.disarm()
         nativeBridge?.stop()
         localEngine.stop()
@@ -100,6 +103,7 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        bridgeTransport?.closeAll()
         estopMonitor?.disarm()
         nativeBridge?.stop()
         localEngine.stop()
@@ -142,6 +146,8 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         userContentController.add(self, name: "relayTheme")
         userContentController.add(self, name: "dawnSpeech")
         userContentController.add(self, name: "dawnNotify")
+        userContentController.addScriptMessageHandler(bridgeTransport, contentWorld: .page, name: "dawnBridgeFetch")
+        userContentController.add(bridgeTransport, name: "dawnBridgeWs")
 
         let themeBridgeScript = """
         (function() {
@@ -186,7 +192,8 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
                 wsUrl: 'ws://127.0.0.1:\(localEngine.port)/ws/execution',
                 token: '\(localEngine.bridgeToken)',
                 platform: 'macos',
-                nativeAvailable: \(nativeReadyFlag)
+                nativeAvailable: \(nativeReadyFlag),
+                nativeTransport: true
               }),
               writable: false,
               configurable: false,
@@ -205,6 +212,7 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
 
         webView = DawnDragWebView(frame: window.contentView?.bounds ?? initialRect, configuration: config)
+        bridgeTransport.webView = webView
         webView.autoresizingMask = [.width, .height]
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -280,7 +288,14 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     }
 
     @objc private func restartLocalEngine() {
+        bridgeTransport?.closeAll()
         localEngine.restart()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            self?.webView?.evaluateJavaScript(
+                "window.dispatchEvent(new CustomEvent('dawn:engine-restarted'));",
+                completionHandler: nil
+            )
+        }
     }
 
     @objc private func openLocalEngineLog() {
@@ -293,6 +308,7 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
 
     @objc private func quitApp() {
         isQuitting = true
+        bridgeTransport?.closeAll()
         estopMonitor?.disarm()
         nativeBridge?.stop()
         localEngine.stop()

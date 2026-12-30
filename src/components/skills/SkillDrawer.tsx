@@ -885,12 +885,16 @@ export function SkillDrawer({
                       <h3 className="text-[14px] font-semibold text-[#1F1C18]">
                         {bridge.connected && !bridge.authValid
                           ? "已检测到本地技能引擎，尚未通过令牌握手"
-                          : "当前在纯网页模式，请打开 Mac 版 Dawn 桌面端"}
+                          : bridge.isNativeInjected
+                            ? "Mac 桌面端已就绪，正在等待本地引擎响应"
+                            : "当前在纯网页模式，请打开 Mac 版 Dawn 桌面端"}
                       </h3>
                       <p className="text-[12.5px] leading-relaxed text-[#635B52]">
                         {bridge.connected && !bridge.authValid
                           ? "本地引擎正在 127.0.0.1:8765 运行，但缺少匹配的桥接令牌。请在 Mac 桌面端打开，或在本地开发设置中填入 DAWN_BRIDGE_TOKEN。"
-                          : "Dawn 本地技能运行时由 Mac 桌面端托管，提供 L1 本地文件、L2 持久化浏览器与 L3 原生桌面操控能力；凭证与 Cookie 仅存本机。"}
+                          : bridge.isNativeInjected
+                            ? "本地引擎（127.0.0.1:8765）可能仍在启动或暂未响应。请点击下方「重新检测」，或在菜单栏 Dawn 图标中点击「重启本地技能引擎 / 查看引擎日志」。"
+                            : "Dawn 本地技能运行时由 Mac 桌面端托管，提供 L1 本地文件、L2 持久化浏览器与 L3 原生桌面操控能力；凭证与 Cookie 仅存本机。"}
                       </p>
                     </div>
                   </div>
