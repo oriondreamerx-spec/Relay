@@ -1181,6 +1181,29 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         webView.loadHTMLString(html, baseURL: nil)
     }
 
+    // MARK: - File Open Panel (<input type="file"> support)
+
+    func webView(
+        _ webView: WKWebView,
+        runOpenPanelWith parameters: WKOpenPanelParameters,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping ([URL]?) -> Void
+    ) {
+        let openPanel = NSOpenPanel()
+        openPanel.canChooseFiles = true
+        openPanel.canChooseDirectories = parameters.allowsDirectories
+        openPanel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        openPanel.resolvesAliases = true
+
+        openPanel.beginSheetModal(for: window) { response in
+            if response == .OK {
+                completionHandler(openPanel.urls)
+            } else {
+                completionHandler(nil)
+            }
+        }
+    }
+
     // MARK: - JS Alert / Confirm Support
 
     func webView(
