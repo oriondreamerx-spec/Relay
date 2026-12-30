@@ -366,6 +366,7 @@ export function OverviewView({
               todayTasks.map((t) => {
                 const isDone = t.status === "done";
                 const matterName = t.matter_id ? matterMap.get(t.matter_id) : null;
+                const canOpenDrawer = Boolean(t.matter_id && matterName);
                 const timeLabel =
                   t.due_time_label ||
                   (t.due_time ? formatTimeHM(t.due_time, timezone) : null);
@@ -375,14 +376,21 @@ export function OverviewView({
                 return (
                   <div
                     key={t.id}
+                    onClick={() => {
+                      if (canOpenDrawer && t.matter_id) {
+                        onOpenMatterDrawer(t.matter_id);
+                      }
+                    }}
+                    title={canOpenDrawer ? `查看事项「${matterName}」详情` : undefined}
                     className={`group flex items-center justify-between gap-3 px-3.5 py-3 rounded-[15px] hover:bg-[#FAF6F0] transition-all ${
-                      isDone ? "opacity-55" : ""
-                    }`}
+                      canOpenDrawer ? "cursor-pointer" : ""
+                    } ${isDone ? "opacity-55" : ""}`}
                   >
                     <div className="flex items-center gap-3.5 min-w-0">
                       <input
                         type="checkbox"
                         checked={isDone}
+                        onClick={(e) => e.stopPropagation()}
                         onChange={(e) => {
                           if (!isDone) {
                             const rect = e.currentTarget.getBoundingClientRect();
@@ -437,6 +445,7 @@ export function OverviewView({
                         <a
                           href={`/api/tasks/${t.id}/ics`}
                           download
+                          onClick={(e) => e.stopPropagation()}
                           className="px-3 py-1 rounded-full text-[12px] font-medium bg-[#EEF4FA] text-[#5B7FA6] hover:bg-[#E2ECF6] transition-colors"
                         >
                           日历 .ics
@@ -445,7 +454,10 @@ export function OverviewView({
                       {!t.due_time && !isDone && (
                         <button
                           type="button"
-                          onClick={() => onToggleFocus(t)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onToggleFocus(t);
+                          }}
                           className="opacity-0 group-hover:opacity-100 text-[11.5px] text-[#9A9084] hover:text-[#1F1C18] px-2 py-1 transition-opacity cursor-pointer"
                         >
                           取消置顶
