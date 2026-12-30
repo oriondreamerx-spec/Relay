@@ -285,6 +285,8 @@ export function SkillDrawer({
         setPendingCaptcha(null);
         setPendingReview(null);
         setManualTakeoverMsg(null);
+        setLivePreview(null);
+        setPaused(false);
         setRunStatus("emergency_stopped");
         setSummary(evt.reason || "已触发 50ms 物理急停，所有写操作已锁定");
         setPhase("completed");
@@ -402,6 +404,8 @@ export function SkillDrawer({
         setPendingCaptcha(null);
         setPendingReview(null);
         setManualTakeoverMsg(null);
+        setLivePreview(null);
+        setPaused(false);
         setRunStatus(evt.status);
         setResolvedOutputDir(evt.output_dir || "");
         setSummary(evt.summary || "");
@@ -743,7 +747,7 @@ export function SkillDrawer({
         return;
       }
       setPendingReview(null);
-      setPhase("running");
+      setPhase((prev) => (prev === "review" ? "running" : prev));
     } finally {
       setSubmittingReview(false);
     }
