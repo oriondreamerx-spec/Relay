@@ -162,8 +162,81 @@ final class LocalEngineSupervisor {
         return nil
     }
 
+    var pidFileURL: URL {
+        return dawnDataFolderURL.appendingPathComponent("local-engine.pid", isDirectory: false)
+    }
+
+    private func isEngineProcess(_ pid: pid_t) -> Bool {
+        guard pid > 1, kill(pid, 0) == 0 else { return false }
+        let check = Process()
+        check.executableURL = URL(fileURLWithPath: "/bin/ps")
+        check.arguments = ["-p", String(pid), "-o", "command="]
+        let pipe = Pipe()
+        check.standardOutput = pipe
+        check.standardError = FileHandle.nullDevice
+        do {
+            try check.run()
+            check.waitUntilExit()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            let cmd = String(data: data, encoding: .utf8) ?? ""
+            return cmd.contains("run.py") && (cmd.contains("local-engine") || cmd.contains("Application Support/Dawn/engine"))
+        } catch {
+            return false
+        }
+    }
+
+    private func terminatePidGracefully(_ pid: pid_t) {
+        guard pid > 1, kill(pid, 0) == 0 else { return }
+        kill(pid, SIGTERM)
+        let deadline = Date().addingTimeInterval(1.2)
+        while kill(pid, 0) == 0 && Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        if kill(pid, 0) == 0 {
+            kill(pid, SIGKILL)
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+    }
+
+    /// Reclaims any orphaned local-engine sidecar left behind after a crash,
+    /// force-quit, or upgrade so the new Nova instance never hits a stale-token
+    /// port conflict on 127.0.0.1:<port>.
+    private func cleanupOrphanedEngine() {
+        var candidatePids = Set<pid_t>()
+
+        if let rawPid = try? String(contentsOf: pidFileURL, encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           let parsed = pid_t(rawPid), parsed > 1 {
+            candidatePids.insert(parsed)
+        }
+
+        let lsof = Process()
+        lsof.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
+        lsof.arguments = ["-nP", "-tiTCP:\(port)", "-sTCP:LISTEN"]
+        let pipe = Pipe()
+        lsof.standardOutput = pipe
+        lsof.standardError = FileHandle.nullDevice
+        if (try? lsof.run()) != nil {
+            lsof.waitUntilExit()
+            let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            for line in out.split(whereSeparator: \.isNewline) {
+                if let parsed = pid_t(line.trimmingCharacters(in: .whitespaces)), parsed > 1 {
+                    candidatePids.insert(parsed)
+                }
+            }
+        }
+
+        for pid in candidatePids {
+            if isEngineProcess(pid) {
+                terminatePidGracefully(pid)
+            }
+        }
+        try? FileManager.default.removeItem(at: pidFileURL)
+    }
+
     func start() {
         stop()
+        cleanupOrphanedEngine()
 
         guard let target = resolveEngineExecutable() else {
             status = .notInstalled
@@ -212,6 +285,7 @@ final class LocalEngineSupervisor {
         do {
             try proc.run()
             self.process = proc
+            try? "\(proc.processIdentifier)\n".write(to: pidFileURL, atomically: true, encoding: .utf8)
             self.status = .running(port: port)
         } catch {
             self.process = nil
@@ -242,6 +316,7 @@ final class LocalEngineSupervisor {
             try? handle.close()
             logHandle = nil
         }
+        try? FileManager.default.removeItem(at: pidFileURL)
         status = .stopped
     }
 
