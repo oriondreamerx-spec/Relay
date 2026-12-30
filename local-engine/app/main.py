@@ -25,6 +25,7 @@ from app.config import (
     expand_user_path,
     get_bridge_token,
     get_native_bridge_url,
+    get_skill_state_dir,
     get_staging_dir,
     is_origin_allowed,
     sanitize_id,
@@ -199,8 +200,10 @@ async def export_skill_zip(skill_id: str) -> dict[str, Any]:
     ignored_files = {".DS_Store"}
     ignored_suffixes = {".pyc", ".pyo"}
 
+    included_memory = False
     try:
         with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            written_arcnames: set[str] = set()
             for item in sorted(loaded.skill_dir.rglob("*")):
                 if not item.is_file():
                     continue
@@ -211,6 +214,14 @@ async def export_skill_zip(skill_id: str) -> dict[str, Any]:
                     continue
                 arcname = f"{safe_name}/{rel.as_posix()}"
                 zf.write(item, arcname=arcname)
+                written_arcnames.add(arcname)
+
+            # Include sanitized skill memory.json if present (never config.json or secrets)
+            mem_arc = f"{safe_name}/memory.json"
+            mem_file = get_skill_state_dir(loaded.skill_id) / "memory.json"
+            if mem_file.exists() and mem_file.is_file() and mem_arc not in written_arcnames:
+                zf.write(mem_file, arcname=mem_arc)
+                included_memory = True
         tmp_path.replace(dest_path)
     except Exception as exc:
         try:
@@ -233,6 +244,7 @@ async def export_skill_zip(skill_id: str) -> dict[str, Any]:
         "filename": filename,
         "saved_path": str(dest_path),
         "size_bytes": dest_path.stat().st_size,
+        "included_memory": included_memory,
     }
 
 

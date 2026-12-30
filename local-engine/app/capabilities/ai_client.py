@@ -221,6 +221,49 @@ class CloudAIClient:
         except AIClientError:
             return False
 
+    @staticmethod
+    def _is_multimodal_capable(provider: str, model: str) -> bool:
+        p = provider.lower().strip()
+        m = model.lower().strip()
+        if p == "gemini":
+            return True
+        return any(
+            token in m
+            for token in ("vl", "vision", "gpt-4o", "gpt-4.1", "gpt-5", "claude-3", "claude-4", "gemini", "omni")
+        )
+
+    def _resolve_vision_runtime(self, *, prefer_smart: bool = False) -> tuple[str, str, str, str]:
+        """Resolve best configured multimodal slot (supports native Gemini sharing across slots)."""
+        candidates = ("text_smart", "vision", "text_fast") if prefer_smart else ("vision", "text_smart", "text_fast")
+        last_err: Exception | None = None
+        for slot in candidates:
+            try:
+                provider, model, base_url, api_key = self._slot_runtime(slot)
+                if slot == "vision" or self._is_multimodal_capable(provider, model):
+                    return provider, model, base_url, api_key
+            except AIClientError as exc:
+                last_err = exc
+                continue
+        raise AIClientError(
+            str(last_err)
+            if last_err
+            else "尚未配置可用的视觉/多模态 AI 槽位（请在底座体检台配置 Gemini 或 vision 槽位）"
+        )
+
+    def has_vision_capability(self) -> bool:
+        if not self.allow_cloud_ai:
+            return False
+        try:
+            self._resolve_vision_runtime(prefer_smart=False)
+            return True
+        except AIClientError:
+            return False
+
+    def has_text_capability(self) -> bool:
+        if not self.allow_cloud_ai:
+            return False
+        return self.is_slot_configured("text_smart") or self.is_slot_configured("text_fast")
+
     async def generate_text(
         self,
         system_prompt: str,
@@ -294,9 +337,11 @@ class CloudAIClient:
         *,
         response_model: type[T] | None = None,
         mime_type: str = "image/png",
+        system_prompt: str | None = None,
+        prefer_smart: bool = False,
     ) -> str | T:
         self._ensure_allowed()
-        provider, model, base_url, api_key = self._slot_runtime("vision")
+        provider, model, base_url, api_key = self._resolve_vision_runtime(prefer_smart=prefer_smart)
 
         full_prompt = prompt
         if response_model is not None:
@@ -312,6 +357,7 @@ class CloudAIClient:
                 image_base64=image_base64,
                 mime_type=mime_type,
                 prompt=full_prompt,
+                system_prompt=system_prompt,
             )
         else:
             raw = await self._call_openai_compat_vision(
@@ -321,11 +367,47 @@ class CloudAIClient:
                 image_base64=image_base64,
                 mime_type=mime_type,
                 prompt=full_prompt,
+                system_prompt=system_prompt,
             )
 
         if response_model is not None:
             return parse_structured_output(raw, response_model)
         return strip_think_tags(raw)
+
+    async def analyze_image_structured(
+        self,
+        image_base64: str,
+        system_prompt: str,
+        user_prompt: str,
+        response_model: type[T],
+        *,
+        mime_type: str = "image/jpeg",
+        prefer_smart: bool = True,
+    ) -> T:
+        """Multimodal structured output with 1 automatic schema-repair retry."""
+        self._ensure_allowed()
+        last_err: Exception | None = None
+        prompt_to_send = user_prompt
+        for attempt in range(2):
+            try:
+                res = await self.analyze_image(
+                    image_base64=image_base64,
+                    prompt=prompt_to_send,
+                    response_model=response_model,
+                    mime_type=mime_type,
+                    system_prompt=system_prompt,
+                    prefer_smart=prefer_smart,
+                )
+                assert isinstance(res, response_model)
+                return res
+            except (ValueError, ValidationError, json.JSONDecodeError) as exc:
+                last_err = exc
+                if attempt == 0:
+                    prompt_to_send = (
+                        f"{user_prompt}\n\n"
+                        f"【上次输出格式校验失败，请修正并仅输出合法 JSON】错误信息：{exc}"
+                    )
+        raise AIClientError(f"多模态结构化输出解析失败（重试 1 次后仍无效）：{last_err}")
 
     async def chat_json_turn(
         self,
@@ -453,6 +535,7 @@ class CloudAIClient:
         image_base64: str,
         mime_type: str,
         prompt: str,
+        system_prompt: str | None = None,
     ) -> str:
         from openai import AsyncOpenAI
 
@@ -460,17 +543,21 @@ class CloudAIClient:
         data_uri = f"data:{mime_type};base64,{clean_b64}"
         client = AsyncOpenAI(api_key=api_key, base_url=base_url or None, timeout=60.0)
         try:
+            messages: list[dict[str, Any]] = []
+            if system_prompt:
+                messages.append({"role": "system", "content": system_prompt})
+            messages.append(
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": prompt},
+                        {"type": "image_url", "image_url": {"url": data_uri}},
+                    ],
+                }
+            )
             resp = await client.chat.completions.create(
                 model=model,
-                messages=[
-                    {
-                        "role": "user",
-                        "content": [
-                            {"type": "text", "text": prompt},
-                            {"type": "image_url", "image_url": {"url": data_uri}},
-                        ],
-                    }
-                ],
+                messages=messages,  # type: ignore[arg-type]
                 temperature=0.1,
             )
             content = resp.choices[0].message.content or ""
@@ -514,6 +601,7 @@ class CloudAIClient:
         image_base64: str,
         mime_type: str,
         prompt: str,
+        system_prompt: str | None = None,
     ) -> str:
         import asyncio
         from google import genai
@@ -524,13 +612,16 @@ class CloudAIClient:
 
         def _sync_call() -> str:
             client = genai.Client(api_key=api_key)
+            cfg_kwargs: dict[str, Any] = {"temperature": 0.1}
+            if system_prompt:
+                cfg_kwargs["system_instruction"] = system_prompt
             resp = client.models.generate_content(
                 model=model,
                 contents=[
                     types.Part.from_bytes(data=raw_bytes, mime_type=mime_type),
                     prompt,
                 ],
-                config=types.GenerateContentConfig(temperature=0.1),
+                config=types.GenerateContentConfig(**cfg_kwargs),
             )
             return resp.text or ""
 

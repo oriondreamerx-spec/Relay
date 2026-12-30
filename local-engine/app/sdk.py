@@ -11,8 +11,21 @@ from app.capabilities.ai_client import CloudAIClient
 from app.capabilities.l1_diff import SnapshotDiffService, snapshot_diff
 from app.capabilities.l1_files import L1FilesCapability
 from app.capabilities.l1_truth_catalog import TruthCatalogService, truth_catalog
-from app.capabilities.l2_browser import L2BrowserCapability
+from app.capabilities.l2_browser import (
+    ActionStrategy,
+    ActionVerifyResult,
+    AnomalyRule,
+    L2BrowserCapability,
+    PageObservation,
+)
 from app.capabilities.l3_gui import L3GuiCapability
+from app.capabilities.vision_brain import (
+    AgentActionSpec,
+    AgentBrain,
+    DiagnosisResult,
+    VisionGrounderError,
+    VisionLocateResult,
+)
 from app.models import (
     AssertionItem,
     DiffItem,
@@ -196,13 +209,27 @@ class SkillContext:
         self.ui = SkillUIBridge(run_ctx)
         self.secrets = SkillSecretsFacade(skill_id)
         self.llm = CloudAIClient(allow_cloud_ai=allow_ai)
+        self.brain = AgentBrain(self.llm)
         self.l1 = L1Namespace()
         self.l2 = L2BrowserCapability(
             ui_bridge=self.ui,
             check_aborted=self.check_aborted,
             run_ctx=run_ctx,
+            brain=self.brain,
         )
-        self.l3 = L3GuiCapability(ai_client=self.llm)
+        self.l3 = L3GuiCapability(ai_client=self.llm, brain=self.brain)
+        self.skill_instructions: str = self._load_skill_instructions(skill_dir)
+
+    @staticmethod
+    def _load_skill_instructions(skill_dir: Path) -> str:
+        for fname in ("SKILL.md", "skill.md", "README.md"):
+            p = skill_dir / fname
+            if p.exists() and p.is_file():
+                try:
+                    return p.read_text(encoding="utf-8")
+                except Exception:
+                    return ""
+        return ""
 
     def check_aborted(self) -> None:
         self._run.check_aborted()
@@ -220,15 +247,24 @@ class BaseSkillExecutor(ABC):
 
 
 __all__ = [
+    "ActionStrategy",
+    "ActionVerifyResult",
+    "AgentActionSpec",
+    "AgentBrain",
+    "AnomalyRule",
     "AssertionItem",
     "BaseSkillExecutor",
+    "DiagnosisResult",
     "DiffItem",
     "DisambiguateOption",
     "DisambiguateReply",
     "EditableSoftField",
     "OutputFileItem",
+    "PageObservation",
     "PreviewBlock",
     "ReviewReply",
     "SkillContext",
     "SkillResult",
+    "VisionGrounderError",
+    "VisionLocateResult",
 ]

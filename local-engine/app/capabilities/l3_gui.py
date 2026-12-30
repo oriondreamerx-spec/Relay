@@ -7,7 +7,9 @@ from typing import Any
 import httpx
 
 from app.capabilities.ai_client import CloudAIClient
-from app.capabilities.l3_vision_grounder import (
+from app.capabilities.vision_brain import (
+    AgentBrain,
+    DiagnosisResult,
     VisionGrounder,
     VisionGrounderError,
     VisionLocateResult,
@@ -30,13 +32,15 @@ class L3GuiCapability:
         self,
         *,
         ai_client: CloudAIClient | None = None,
+        brain: AgentBrain | None = None,
         native_url: str | None = None,
         bridge_token: str | None = None,
     ) -> None:
         self._native_url = native_url
         self._token = bridge_token
         self._ai = ai_client or CloudAIClient(allow_cloud_ai=True)
-        self._grounder = VisionGrounder(self._ai)
+        self._brain = brain or AgentBrain(self._ai)
+        self._grounder = self._brain.grounder
 
     @property
     def base_url(self) -> str | None:
@@ -270,6 +274,35 @@ class L3GuiCapability:
         return await self._grounder.vision_locate(
             image_base64=image_base64,
             target_description=target_description,
+            min_confidence=min_confidence,
+        )
+
+    async def diagnose_window(
+        self,
+        app_name: str,
+        *,
+        goal: str,
+        pid: int | None = None,
+        recent_history: list[dict[str, Any]] | None = None,
+        skill_rules: str = "",
+        min_confidence: float = 0.65,
+    ) -> DiagnosisResult:
+        """Capture native app window screenshot and invoke shared AgentBrain for root-cause diagnosis."""
+        cap = await self.capture_window(pid=pid, app_name=app_name)
+        img_b64 = str(cap.get("image_base64", ""))
+        observation = {
+            "app_name": app_name,
+            "pid": pid,
+            "window_title": str(cap.get("window_title") or ""),
+            "dialogs": [],
+        }
+        return await self._brain.diagnose(
+            observation,
+            goal=goal,
+            recent_history=recent_history,
+            skill_rules=skill_rules,
+            screenshot_base64=img_b64 or None,
+            mime_type="image/png",
             min_confidence=min_confidence,
         )
 
