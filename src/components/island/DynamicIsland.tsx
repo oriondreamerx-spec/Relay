@@ -1688,8 +1688,8 @@ export function DynamicIsland({
                   {pendingDisambiguate.question}
                 </span>
               </div>
-              <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar">
-                {pendingDisambiguate.options.slice(0, 3).map((opt) => (
+              <div className="flex flex-wrap items-center gap-1.5 max-h-[160px] overflow-y-auto no-scrollbar">
+                {pendingDisambiguate.options.slice(0, 24).map((opt) => (
                   <button
                     key={opt.value}
                     type="button"

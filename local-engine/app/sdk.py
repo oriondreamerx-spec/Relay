@@ -113,7 +113,7 @@ class SkillUIBridge:
     ) -> DisambiguateReply:
         normalized = [
             o if isinstance(o, DisambiguateOption) else DisambiguateOption.model_validate(o)
-            for o in options[:3]
+            for o in options[:24]
         ]
         raw = await self._run.request_disambiguate(
             field=field,

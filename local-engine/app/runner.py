@@ -356,7 +356,7 @@ class RunContext:
         loop = asyncio.get_running_loop()
         fut: asyncio.Future[dict[str, Any]] = loop.create_future()
         self._disambiguate_future = fut
-        pending = PendingDisambiguate(field=field, question=question, options=options[:3])
+        pending = PendingDisambiguate(field=field, question=question, options=options[:24])
         self.snapshot.pending_disambiguate = pending
         await self._manager.broadcast(
             {
@@ -365,7 +365,7 @@ class RunContext:
                 "skill_id": self.skill_id,
                 "field": field,
                 "question": question,
-                "options": [o.model_dump() for o in options[:3]],
+                "options": [o.model_dump() for o in options[:24]],
             }
         )
         try:
